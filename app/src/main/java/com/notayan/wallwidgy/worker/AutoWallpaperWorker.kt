@@ -10,7 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.notayan.wallwidgy.data.Wallpaper
@@ -110,7 +110,7 @@ class AutoWallpaperWorker(
         
         // Download and apply
         try {
-            val loader = ImageLoader(applicationContext)
+            val loader = applicationContext.imageLoader
             val req = ImageRequest.Builder(applicationContext)
                 .data(selectedWp.mainUrl)
                 .allowHardware(false)
