@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ fun HomeScreen(
     onWallpaperClick: (Wallpaper) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
     val filteredWallpapers by viewModel.filteredWallpapers.collectAsState()
     val selectedCategories by viewModel.selectedCategories.collectAsState()
     val selectedOrientation by viewModel.selectedOrientation.collectAsState()
@@ -246,7 +248,13 @@ fun HomeScreen(
             }
         }
     ) { paddingValues ->
-        Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshWallpapers() },
+            modifier = Modifier
+                .padding(paddingValues)
+                .fillMaxSize()
+        ) {
             if (uiState is UiState.Loading && filteredWallpapers.isEmpty()) {
                 WallpaperGridSkeleton(isDesktopSelected = isDesktopSelected)
             } else {

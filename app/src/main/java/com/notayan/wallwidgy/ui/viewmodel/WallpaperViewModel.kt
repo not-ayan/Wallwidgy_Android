@@ -7,6 +7,7 @@ import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.repository.FavoritesRepository
 import com.notayan.wallwidgy.search.SearchEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -42,6 +43,11 @@ sealed class ModelState {
 class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) : ViewModel() {
     private val _uiState = MutableStateFlow<UiState>(UiState.Loading)
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val refreshTrigger = MutableStateFlow(0)
 
     private val _favorites = MutableStateFlow<Set<String>>(emptySet())
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
@@ -183,53 +189,77 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             combine(
                 favoritesRepository.defaultIndexEnabled,
                 favoritesRepository.customIndices,
-                favoritesRepository.enabledCustomIndices
-            ) { defaultEnabled, custom, enabledCustom ->
+                favoritesRepository.enabledCustomIndices,
+                refreshTrigger
+            ) { defaultEnabled, custom, enabledCustom, _ ->
                 Triple(defaultEnabled, custom, enabledCustom)
             }.collectLatest { (defaultEnabled, custom, enabledCustom) ->
-                fetchWallpapers(defaultEnabled, custom, enabledCustom)
+                fetchWallpapers(defaultEnabled, custom, enabledCustom, _isRefreshing.value)
             }
         }
     }
 
-    private fun fetchWallpapers(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
-        viewModelScope.launch {
+    fun refreshWallpapers() {
+        if (_isRefreshing.value) return
+        _isRefreshing.value = true
+        refreshTrigger.update { it + 1 }
+    }
+
+    private suspend fun fetchWallpapers(
+        defaultEnabled: Boolean,
+        custom: Set<String>,
+        enabledCustom: Set<String>,
+        isRefresh: Boolean
+    ) {
+        if (!isRefresh) {
             _uiState.value = UiState.Loading
-            try {
-                val allFetched = mutableListOf<Wallpaper>()
-                
-                // Fetch from default index if enabled
+        }
+        try {
+            val sources = buildList {
                 if (defaultEnabled) {
-                    try {
-                        val response = NetworkModule.api.getWallpapers(com.notayan.wallwidgy.network.WallpaperApi.BASE_URL + "index.json")
-                        allFetched.addAll(response.map { it.copy(baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL) })
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
+                    val baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL
+                    add("${baseUrl}index.json" to baseUrl)
                 }
-                
-                // Fetch from enabled custom indices
                 for (url in custom) {
                     if (enabledCustom.contains(url)) {
-                        try {
-                            val indexUrl = if (url.endsWith("index.json")) url else {
-                                if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                            }
-                            val baseUrl = indexUrl.substringBeforeLast("index.json")
-                            
-                            val response = NetworkModule.api.getWallpapers(indexUrl)
-                            allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                        val indexUrl = if (url.endsWith("index.json")) url else {
+                            if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
                         }
+                        add(indexUrl to indexUrl.substringBeforeLast("index.json"))
                     }
                 }
-                
+            }
+
+            val allFetched = mutableListOf<Wallpaper>()
+            var anyFetchSucceeded = false
+            for ((indexUrl, baseUrl) in sources) {
+                try {
+                    val response = NetworkModule.api.getWallpapers(indexUrl)
+                    allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
+                    anyFetchSucceeded = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            if (sources.isEmpty() || anyFetchSucceeded) {
                 val sorted = allFetched.sortedByDescending { it.timestamp }
                 _allWallpapers.value = sorted
                 _uiState.value = UiState.Success(sorted)
-            } catch (e: Exception) {
+            } else if (_allWallpapers.value.isEmpty()) {
+                _uiState.value = UiState.Error("Failed to fetch wallpapers")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isRefresh || _allWallpapers.value.isEmpty()) {
                 _uiState.value = UiState.Error(e.message ?: "Unknown error")
+            }
+        } finally {
+            if (isRefresh) {
+                _isRefreshing.value = false
             }
         }
     }
