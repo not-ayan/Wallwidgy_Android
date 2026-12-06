@@ -10,9 +10,6 @@ import com.notayan.wallwidgy.repository.FavoritesRepository
 import com.notayan.wallwidgy.search.SearchEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -211,93 +208,23 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         }
     }
 
-    private data class IndexFetchResult(
-        val wallpapers: List<Wallpaper>,
-        val hasStaleOrMissing: Boolean
-    )
-
-    private suspend fun fetchFromIndices(
-        defaultEnabled: Boolean,
-        custom: Set<String>,
-        enabledCustom: Set<String>,
-        cacheControl: String?
-    ): IndexFetchResult = withContext(Dispatchers.IO) {
-        val defaultBase = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL
-        val targets = buildList {
-            if (defaultEnabled) {
-                add("${defaultBase}index.json" to null)
-            }
-            for (url in custom) {
-                if (enabledCustom.contains(url)) {
-                    val indexUrl = if (url.endsWith("index.json")) url else {
-                        if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                    }
-                    val baseUrl = indexUrl.substringBeforeLast("index.json")
-                    add(indexUrl to baseUrl)
-                }
-            }
-        }
-        if (targets.isEmpty()) return@withContext IndexFetchResult(emptyList(), hasStaleOrMissing = false)
-
-        val results = coroutineScope {
-            targets.map { (indexUrl, baseUrl) ->
-                async {
-                    try {
-                        val response = NetworkModule.api.getWallpapersResponse(indexUrl, cacheControl)
-                        if (!response.isSuccessful) {
-                            return@async emptyList<Wallpaper>() to true
-                        }
-                        val body = response.body().orEmpty()
-                        val list = if (baseUrl == null) body else body.map { it.copy(baseUrl = baseUrl) }
-                        val raw = response.raw()
-                        val ageMs = System.currentTimeMillis() - raw.receivedResponseAtMillis
-                        var isStale = ageMs >= 300_000L
-                        if (cacheControl != null && isStale) {
-                            val etag = raw.header("ETag")
-                            if (etag != null && isRemoteUnchanged(indexUrl, etag)) {
-                                isStale = false
-                            }
-                        }
-                        list to isStale
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        emptyList<Wallpaper>() to true
-                    }
-                }
-            }.awaitAll()
-        }
-        val combined = results.flatMap { it.first }.sortedByDescending { it.timestamp }
-        val anyStale = results.any { it.second }
-        IndexFetchResult(combined, anyStale)
-    }
-
-    private fun isRemoteUnchanged(url: String, etag: String): Boolean {
-        return try {
-            val req = okhttp3.Request.Builder()
-                .url(url)
-                .head()
-                .header("If-None-Match", etag)
-                .build()
-            NetworkModule.okHttpClient.newCall(req).execute().use { it.code == 304 }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     private suspend fun fetchWallpapers(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
         if (_allWallpapers.value.isEmpty()) {
             _uiState.value = UiState.Loading
         }
         try {
-            val cached = fetchFromIndices(defaultEnabled, custom, enabledCustom, "only-if-cached, max-stale=2592000")
+            val cached = NetworkModule.fetchIndices(
+                defaultEnabled, custom, enabledCustom,
+                cacheControl = "only-if-cached, max-stale=2592000",
+                checkStaleEtag = true
+            )
             if (cached.wallpapers.isNotEmpty() && cached.wallpapers != _allWallpapers.value) {
                 _allWallpapers.value = cached.wallpapers
                 _uiState.value = UiState.Success(cached.wallpapers)
             }
 
             if (cached.wallpapers.isEmpty() || cached.hasStaleOrMissing) {
-                val fresh = fetchFromIndices(defaultEnabled, custom, enabledCustom, null)
+                val fresh = NetworkModule.fetchIndices(defaultEnabled, custom, enabledCustom)
                 if (fresh.wallpapers.isNotEmpty() || cached.wallpapers.isEmpty()) {
                     if (fresh.wallpapers != _allWallpapers.value || _uiState.value !is UiState.Success) {
                         _allWallpapers.value = fresh.wallpapers
@@ -541,8 +468,9 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationDuration(context: Context, durationHours: Int) {
         viewModelScope.launch {
             favoritesRepository.setRotationDuration(durationHours)
-            val enabled = favoritesRepository.rotationEnabled.first()
-            scheduleAutoWallpaper(context, enabled, durationHours)
+            if (favoritesRepository.rotationEnabled.first()) {
+                scheduleAutoWallpaper(context, true, durationHours)
+            }
         }
     }
 
@@ -553,14 +481,13 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun scheduleAutoWallpaper(context: Context, enabled: Boolean, durationHours: Int) {
-        val workManager = WorkManager.getInstance(context)
-        workManager.cancelUniqueWork("AutoWallpaperRotation")
+        val workManager = WorkManager.getInstance(context.applicationContext)
         if (enabled) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val workRequest = PeriodicWorkRequestBuilder<AutoWallpaperWorker>(
-                durationHours.toLong(), TimeUnit.HOURS
+                durationHours.coerceAtLeast(1).toLong(), TimeUnit.HOURS
             )
                 .setConstraints(constraints)
                 .build()
@@ -569,14 +496,26 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                 ExistingPeriodicWorkPolicy.UPDATE,
                 workRequest
             )
+        } else {
+            workManager.cancelUniqueWork("AutoWallpaperRotation")
+            workManager.cancelUniqueWork("AutoWallpaperNow")
         }
     }
 
     fun rotateNow(context: Context) {
-        val workManager = WorkManager.getInstance(context)
-        val workRequest = OneTimeWorkRequestBuilder<AutoWallpaperWorker>()
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        workManager.enqueue(workRequest)
+        val workRequest = OneTimeWorkRequestBuilder<AutoWallpaperWorker>()
+            .setConstraints(constraints)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        workManager.enqueueUniqueWork(
+            "AutoWallpaperNow",
+            ExistingWorkPolicy.KEEP,
+            workRequest
+        )
     }
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)

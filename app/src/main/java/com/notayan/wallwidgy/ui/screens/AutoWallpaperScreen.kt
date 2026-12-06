@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -640,6 +641,16 @@ fun AutoWallpaperScreen(
                 }
 
                 // Custom hours text field
+                LaunchedEffect(customHoursText, durationPreset) {
+                    if (durationPreset == "custom") {
+                        val hoursVal = customHoursText.toIntOrNull()
+                        if (hoursVal != null && hoursVal > 0 && hoursVal != duration) {
+                            delay(500)
+                            viewModel.setRotationDuration(context, hoursVal)
+                        }
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = durationPreset == "custom",
                     enter = expandVertically() + fadeIn(),
@@ -648,12 +659,7 @@ fun AutoWallpaperScreen(
                     OutlinedTextField(
                         value = customHoursText,
                         onValueChange = { text ->
-                            val cleanText = text.filter { it.isDigit() }
-                            customHoursText = cleanText
-                            val hoursVal = cleanText.toIntOrNull()
-                            if (hoursVal != null && hoursVal > 0) {
-                                viewModel.setRotationDuration(context, hoursVal)
-                            }
+                            customHoursText = text.filter { it.isDigit() }
                         },
                         label = { Text("Hours Interval") },
                         placeholder = { Text("e.g. 6") },
@@ -662,7 +668,13 @@ fun AutoWallpaperScreen(
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
-                            onDone = { focusManager.clearFocus() }
+                            onDone = {
+                                val hoursVal = customHoursText.toIntOrNull()
+                                if (hoursVal != null && hoursVal > 0 && hoursVal != duration) {
+                                    viewModel.setRotationDuration(context, hoursVal)
+                                }
+                                focusManager.clearFocus()
+                            }
                         ),
                         suffix = { Text("hours") },
                         shape = RoundedCornerShape(12.dp),

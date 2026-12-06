@@ -1,126 +1,157 @@
 package com.notayan.wallwidgy.worker
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.WallpaperManager
 import android.content.Context
-import android.graphics.Bitmap
+import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import coil.size.Scale
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.mainUrl
 import com.notayan.wallwidgy.network.NetworkModule
-import com.notayan.wallwidgy.network.WallpaperApi
 import com.notayan.wallwidgy.repository.FavoritesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.lang.Exception
 import kotlin.random.Random
+
+private const val MAX_RETRY_ATTEMPTS = 3
+private const val CHANNEL_ID = "auto_wallpaper_channel"
+private const val NOTIFICATION_ID_UPDATED = 4242
+private const val NOTIFICATION_ID_PROGRESS = 4243
+
+internal fun filterRotationCandidates(
+    wallpapers: List<Wallpaper>,
+    mode: String,
+    rotationValue: String,
+    favorites: Set<String>
+): List<Wallpaper> {
+    val phoneWallpapers = wallpapers.filter { !it.orientation.equals("Desktop", ignoreCase = true) }
+    if (phoneWallpapers.isEmpty()) return emptyList()
+
+    val filtered = when (mode) {
+        "favorites" -> phoneWallpapers.filter { favorites.contains(it.fileName) }
+        "category" -> {
+            val targetCategory = rotationValue.removePrefix("#").trim().lowercase()
+            phoneWallpapers.filter {
+                it.category.removePrefix("#").trim().lowercase() == targetCategory
+            }
+        }
+        "color" -> {
+            val targetColor = rotationValue.removePrefix("#").trim().lowercase()
+            phoneWallpapers.filter { wp ->
+                wp.data?.primaryColors?.any {
+                    it.removePrefix("#").trim().lowercase() == targetColor
+                } == true || wp.data?.colorPalette?.removePrefix("#")?.trim()?.lowercase() == targetColor
+            }
+        }
+        else -> phoneWallpapers
+    }
+
+    return filtered.ifEmpty { phoneWallpapers }
+}
+
+internal fun pickNextWallpaper(
+    candidates: List<Wallpaper>,
+    lastFileName: String?,
+    random: Random = Random
+): Wallpaper? {
+    if (candidates.isEmpty()) return null
+    val pool = if (candidates.size > 1 && !lastFileName.isNullOrEmpty()) {
+        candidates.filter { it.fileName != lastFileName }.ifEmpty { candidates }
+    } else {
+        candidates
+    }
+    return pool[random.nextInt(pool.size)]
+}
 
 class AutoWallpaperWorker(
     context: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(context, workerParams) {
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        ensureNotificationChannel()
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setContentTitle("Updating Wallpaper")
+            .setContentText("Fetching next wallpaper...")
+            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setOngoing(true)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID_PROGRESS, notification)
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val favoritesRepository = FavoritesRepository(applicationContext)
-        val enabled = favoritesRepository.rotationEnabled.first()
-        if (!enabled) {
+        val snapshot = favoritesRepository.getRotationSnapshot()
+        if (!snapshot.enabled) {
             return@withContext Result.success()
         }
 
-        val mode = favoritesRepository.rotationMode.first()
-        val rotationVal = favoritesRepository.rotationValue.first()
-        val target = favoritesRepository.rotationTarget.first()
-
-        val defaultEnabled = favoritesRepository.defaultIndexEnabled.first()
-        val custom = favoritesRepository.customIndices.first()
-        val enabledCustom = favoritesRepository.enabledCustomIndices.first()
-
-        val allFetched = mutableListOf<Wallpaper>()
-        if (defaultEnabled) {
-            try {
-                val response = NetworkModule.api.getWallpapers(WallpaperApi.BASE_URL + "index.json")
-                allFetched.addAll(response.map { it.copy(baseUrl = WallpaperApi.BASE_URL) })
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-        for (url in custom) {
-            if (enabledCustom.contains(url)) {
-                try {
-                    val indexUrl = if (url.endsWith("index.json")) url else {
-                        if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                    }
-                    val baseUrl = indexUrl.substringBeforeLast("index.json")
-                    val response = NetworkModule.api.getWallpapers(indexUrl)
-                    allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
+        val fresh = NetworkModule.fetchIndices(
+            snapshot.defaultIndexEnabled,
+            snapshot.customIndices,
+            snapshot.enabledCustomIndices
+        )
+        val allFetched = fresh.wallpapers.ifEmpty {
+            NetworkModule.fetchIndices(
+                snapshot.defaultIndexEnabled,
+                snapshot.customIndices,
+                snapshot.enabledCustomIndices,
+                cacheControl = "only-if-cached, max-stale=2592000"
+            ).wallpapers
         }
 
         if (allFetched.isEmpty()) {
-            return@withContext Result.retry()
+            return@withContext retryOrFail()
         }
 
-        // Filter: only phone (not desktop)
-        val phoneWallpapers = allFetched.filter { !it.orientation.equals("Desktop", ignoreCase = true) }
-        if (phoneWallpapers.isEmpty()) {
-            return@withContext Result.success()
-        }
+        val candidates = filterRotationCandidates(
+            wallpapers = allFetched,
+            mode = snapshot.mode,
+            rotationValue = snapshot.value,
+            favorites = snapshot.favorites
+        )
+        val selectedWp = pickNextWallpaper(candidates, snapshot.lastFile)
+            ?: return@withContext Result.success()
 
-        // Apply mode filters
-        var filtered = when (mode) {
-            "favorites" -> {
-                val favs = favoritesRepository.favorites.first()
-                phoneWallpapers.filter { favs.contains(it.fileName) }
-            }
-            "category" -> {
-                val targetCategory = rotationVal.removePrefix("#").trim().lowercase()
-                phoneWallpapers.filter { 
-                    it.category.removePrefix("#").trim().lowercase() == targetCategory 
-                }
-            }
-            "color" -> {
-                val targetColor = rotationVal.removePrefix("#").trim().lowercase()
-                phoneWallpapers.filter { wp ->
-                    wp.data?.primaryColors?.any { 
-                        it.removePrefix("#").trim().lowercase() == targetColor 
-                    } == true || wp.data?.colorPalette?.removePrefix("#")?.trim()?.lowercase() == targetColor
-                }
-            }
-            else -> phoneWallpapers
-        }
-
-        // Fallback if filtered list is empty
-        if (filtered.isEmpty()) {
-            filtered = phoneWallpapers
-        }
-
-        val selectedWp = filtered[Random.nextInt(filtered.size)]
-        
-        // Download and apply
         try {
-            val loader = applicationContext.imageLoader
+            val wm = WallpaperManager.getInstance(applicationContext)
+            val dm = applicationContext.resources.displayMetrics
+            val targetWidth = wm.desiredMinimumWidth
+                .takeIf { it > 0 }
+                ?.coerceIn(dm.widthPixels, dm.widthPixels * 2)
+                ?: (dm.widthPixels * 2)
+            val targetHeight = wm.desiredMinimumHeight
+                .takeIf { it > 0 }
+                ?.coerceIn(dm.heightPixels, dm.heightPixels * 2)
+                ?: dm.heightPixels
+
             val req = ImageRequest.Builder(applicationContext)
                 .data(selectedWp.mainUrl)
+                .size(targetWidth, targetHeight)
+                .scale(Scale.FIT)
                 .allowHardware(false)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
-            val res = loader.execute(req)
+            val res = applicationContext.imageLoader.execute(req)
             if (res is SuccessResult) {
                 val bmp = (res.drawable as? BitmapDrawable)?.bitmap
                 if (bmp != null) {
-                    val wm = WallpaperManager.getInstance(applicationContext)
-                    val flags = when (target) {
+                    val flags = when (snapshot.target) {
                         "home" -> WallpaperManager.FLAG_SYSTEM
                         "lock" -> WallpaperManager.FLAG_LOCK
                         "both" -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
@@ -131,39 +162,60 @@ class AutoWallpaperWorker(
                     } else {
                         wm.setBitmap(bmp)
                     }
-                    favoritesRepository.setRotationLastTime(System.currentTimeMillis())
-                    
-                    // Show a simple notification to inform the user
+                    favoritesRepository.setRotationLastTime(
+                        System.currentTimeMillis(),
+                        selectedWp.fileName
+                    )
                     showNotification(selectedWp.data?.title ?: selectedWp.fileName)
                     return@withContext Result.success()
                 }
             }
-            return@withContext Result.retry()
+            return@withContext retryOrFail()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
-            return@withContext Result.retry()
+            return@withContext retryOrFail()
         }
     }
 
-    private fun showNotification(title: String) {
-        val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "auto_wallpaper_channel"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    private fun retryOrFail(): Result =
+        if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
+
+    private fun ensureNotificationChannel(): NotificationManager {
+        val notificationManager =
+            applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            notificationManager.getNotificationChannel(CHANNEL_ID) == null
+        ) {
             val channel = NotificationChannel(
-                channelId,
+                CHANNEL_ID,
                 "Auto Wallpaper Rotation",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             notificationManager.createNotificationChannel(channel)
         }
+        return notificationManager
+    }
 
-        val notification = NotificationCompat.Builder(applicationContext, channelId)
+    private fun showNotification(title: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val notificationManager = ensureNotificationChannel()
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setContentTitle("Wallpaper Updated")
             .setContentText("Set new wallpaper: $title")
             .setSmallIcon(android.R.drawable.ic_menu_gallery)
             .setAutoCancel(true)
             .build()
 
-        notificationManager.notify(4242, notification)
+        notificationManager.notify(NOTIFICATION_ID_UPDATED, notification)
     }
 }

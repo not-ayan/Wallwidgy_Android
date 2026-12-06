@@ -8,10 +8,23 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "favorites")
+
+data class RotationSnapshot(
+    val enabled: Boolean,
+    val mode: String,
+    val value: String,
+    val target: String,
+    val lastFile: String?,
+    val defaultIndexEnabled: Boolean,
+    val customIndices: Set<String>,
+    val enabledCustomIndices: Set<String>,
+    val favorites: Set<String>
+)
 
 class FavoritesRepository(val context: Context) {
     private val FAVORITES_KEY = stringSetPreferencesKey("favorites_list")
@@ -27,6 +40,7 @@ class FavoritesRepository(val context: Context) {
     private val ROTATION_DURATION_KEY = androidx.datastore.preferences.core.intPreferencesKey("rotation_duration")
     private val ROTATION_TARGET_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_target")
     private val ROTATION_LAST_TIME_KEY = androidx.datastore.preferences.core.longPreferencesKey("rotation_last_time")
+    private val ROTATION_LAST_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_file")
     private val SEMANTIC_SEARCH_ENABLED_KEY = booleanPreferencesKey("semantic_search_enabled")
 
     val favorites: Flow<Set<String>> = context.dataStore.data
@@ -247,10 +261,28 @@ class FavoritesRepository(val context: Context) {
         }
     }
 
-    suspend fun setRotationLastTime(time: Long) {
+    suspend fun setRotationLastTime(time: Long, fileName: String? = null) {
         context.dataStore.edit { preferences ->
             preferences[ROTATION_LAST_TIME_KEY] = time
+            if (fileName != null) {
+                preferences[ROTATION_LAST_FILE_KEY] = fileName
+            }
         }
+    }
+
+    suspend fun getRotationSnapshot(): RotationSnapshot {
+        val preferences = context.dataStore.data.first()
+        return RotationSnapshot(
+            enabled = preferences[ROTATION_ENABLED_KEY] ?: false,
+            mode = preferences[ROTATION_MODE_KEY] ?: "random",
+            value = preferences[ROTATION_VALUE_KEY] ?: "",
+            target = preferences[ROTATION_TARGET_KEY] ?: "both",
+            lastFile = preferences[ROTATION_LAST_FILE_KEY],
+            defaultIndexEnabled = preferences[DEFAULT_INDEX_ENABLED_KEY] ?: true,
+            customIndices = preferences[CUSTOM_INDICES_KEY] ?: emptySet(),
+            enabledCustomIndices = preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet(),
+            favorites = preferences[FAVORITES_KEY] ?: emptySet()
+        )
     }
 
     suspend fun setSemanticSearchEnabled(enabled: Boolean) {
