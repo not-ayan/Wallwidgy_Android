@@ -21,8 +21,7 @@ fun FavoritesScreen(
     viewModel: WallpaperViewModel,
     onWallpaperClick: (Wallpaper) -> Unit
 ) {
-    val favorites by viewModel.favorites.collectAsState()
-    val wallpapers = viewModel.getFavoriteWallpapers()
+    val wallpapers by viewModel.favoriteWallpapers.collectAsState()
     val isSystemDark = isSystemInDarkTheme()
     val bgColor = if (isSystemDark) Color(0xFF0A0A0A) else Color(0xFFFAF9F6)
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
         
         val favoritesRepository = FavoritesRepository(this)
         val factory = WallpaperViewModelFactory(favoritesRepository)
+        val viewModel = ViewModelProvider(this, factory)[WallpaperViewModel::class.java]
 
         setContent {
             val monetEnabled by favoritesRepository.monetEnabled.collectAsState(initial = true)
@@ -70,7 +72,6 @@ class MainActivity : ComponentActivity() {
                 customAccentColor = customAccentColor
             ) {
                 val navController = rememberNavController()
-                val viewModel: WallpaperViewModel = viewModel(factory = factory)
 
                 LaunchedEffect(intent) {
                     val navigateTo = intent?.getStringExtra("navigate_to")

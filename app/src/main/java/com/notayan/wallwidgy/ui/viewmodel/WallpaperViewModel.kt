@@ -3,13 +3,20 @@ package com.notayan.wallwidgy.ui.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil.imageLoader
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.repository.FavoritesRepository
 import com.notayan.wallwidgy.search.SearchEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.work.*
 import java.util.concurrent.TimeUnit
@@ -56,43 +63,43 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val selectedOrientation: StateFlow<String?> = _selectedOrientation.asStateFlow()
 
     val defaultIndexEnabled = favoritesRepository.defaultIndexEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val customIndices = favoritesRepository.customIndices
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val enabledCustomIndices = favoritesRepository.enabledCustomIndices
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val monetEnabled = favoritesRepository.monetEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val customAccentColor = favoritesRepository.customAccentColor
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0xFF4C663B.toInt())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0xFF4C663B.toInt())
 
     val recentColors = favoritesRepository.recentColors
-        .stateIn(viewModelScope, SharingStarted.Eagerly, listOf(0xFF4C663B.toInt(), 0xFF2196F3.toInt(), 0xFFE91E63.toInt(), 0xFF9C27B0.toInt(), 0xFFFF9800.toInt()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf(0xFF4C663B.toInt(), 0xFF2196F3.toInt(), 0xFFE91E63.toInt(), 0xFF9C27B0.toInt(), 0xFFFF9800.toInt()))
 
     val rotationEnabled = favoritesRepository.rotationEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val rotationMode = favoritesRepository.rotationMode
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "random")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "random")
 
     val rotationValue = favoritesRepository.rotationValue
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val rotationDuration = favoritesRepository.rotationDuration
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 24)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 24)
 
     val rotationTarget = favoritesRepository.rotationTarget
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "both")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "both")
 
     val rotationLastTime = favoritesRepository.rotationLastTime
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val semanticSearchEnabled = favoritesRepository.semanticSearchEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _semanticModelState = MutableStateFlow<ModelState>(ModelState.NotDownloaded)
     val semanticModelState: StateFlow<ModelState> = _semanticModelState.asStateFlow()
@@ -112,7 +119,16 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             .filter { it.isNotBlank() }
             .distinct()
             .sortedWith(String.CASE_INSENSITIVE_ORDER)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteWallpapers: StateFlow<List<Wallpaper>> = combine(
+        _allWallpapers,
+        _favorites
+    ) { all, favs ->
+        if (favs.isEmpty()) emptyList() else all.filter { favs.contains(it.fileName) }
+    }.flowOn(Dispatchers.Default)
+     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredWallpapers: StateFlow<List<Wallpaper>> = combine(
         _allWallpapers,
@@ -173,6 +189,9 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            favoritesRepository.context.applicationContext.imageLoader
+        }
         observeIndicesAndFetch()
         observeFavorites()
         initSearchEngineFromPreferences()
@@ -186,49 +205,110 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                 favoritesRepository.enabledCustomIndices
             ) { defaultEnabled, custom, enabledCustom ->
                 Triple(defaultEnabled, custom, enabledCustom)
-            }.collectLatest { (defaultEnabled, custom, enabledCustom) ->
+            }.distinctUntilChanged().collectLatest { (defaultEnabled, custom, enabledCustom) ->
                 fetchWallpapers(defaultEnabled, custom, enabledCustom)
             }
         }
     }
 
-    private fun fetchWallpapers(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
-        viewModelScope.launch {
-            _uiState.value = UiState.Loading
-            try {
-                val allFetched = mutableListOf<Wallpaper>()
-                
-                // Fetch from default index if enabled
-                if (defaultEnabled) {
+    private data class IndexFetchResult(
+        val wallpapers: List<Wallpaper>,
+        val hasStaleOrMissing: Boolean
+    )
+
+    private suspend fun fetchFromIndices(
+        defaultEnabled: Boolean,
+        custom: Set<String>,
+        enabledCustom: Set<String>,
+        cacheControl: String?
+    ): IndexFetchResult = withContext(Dispatchers.IO) {
+        val defaultBase = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL
+        val targets = buildList {
+            if (defaultEnabled) {
+                add("${defaultBase}index.json" to null)
+            }
+            for (url in custom) {
+                if (enabledCustom.contains(url)) {
+                    val indexUrl = if (url.endsWith("index.json")) url else {
+                        if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
+                    }
+                    val baseUrl = indexUrl.substringBeforeLast("index.json")
+                    add(indexUrl to baseUrl)
+                }
+            }
+        }
+        if (targets.isEmpty()) return@withContext IndexFetchResult(emptyList(), hasStaleOrMissing = false)
+
+        val results = coroutineScope {
+            targets.map { (indexUrl, baseUrl) ->
+                async {
                     try {
-                        val response = NetworkModule.api.getWallpapers(com.notayan.wallwidgy.network.WallpaperApi.BASE_URL + "index.json")
-                        allFetched.addAll(response.map { it.copy(baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL) })
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-                
-                // Fetch from enabled custom indices
-                for (url in custom) {
-                    if (enabledCustom.contains(url)) {
-                        try {
-                            val indexUrl = if (url.endsWith("index.json")) url else {
-                                if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                            }
-                            val baseUrl = indexUrl.substringBeforeLast("index.json")
-                            
-                            val response = NetworkModule.api.getWallpapers(indexUrl)
-                            allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                        val response = NetworkModule.api.getWallpapersResponse(indexUrl, cacheControl)
+                        if (!response.isSuccessful) {
+                            return@async emptyList<Wallpaper>() to true
                         }
+                        val body = response.body().orEmpty()
+                        val list = if (baseUrl == null) body else body.map { it.copy(baseUrl = baseUrl) }
+                        val raw = response.raw()
+                        val ageMs = System.currentTimeMillis() - raw.receivedResponseAtMillis
+                        var isStale = ageMs >= 300_000L
+                        if (cacheControl != null && isStale) {
+                            val etag = raw.header("ETag")
+                            if (etag != null && isRemoteUnchanged(indexUrl, etag)) {
+                                isStale = false
+                            }
+                        }
+                        list to isStale
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList<Wallpaper>() to true
                     }
                 }
-                
-                val sorted = allFetched.sortedByDescending { it.timestamp }
-                _allWallpapers.value = sorted
-                _uiState.value = UiState.Success(sorted)
-            } catch (e: Exception) {
+            }.awaitAll()
+        }
+        val combined = results.flatMap { it.first }.sortedByDescending { it.timestamp }
+        val anyStale = results.any { it.second }
+        IndexFetchResult(combined, anyStale)
+    }
+
+    private fun isRemoteUnchanged(url: String, etag: String): Boolean {
+        return try {
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .head()
+                .header("If-None-Match", etag)
+                .build()
+            NetworkModule.okHttpClient.newCall(req).execute().use { it.code == 304 }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun fetchWallpapers(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
+        if (_allWallpapers.value.isEmpty()) {
+            _uiState.value = UiState.Loading
+        }
+        try {
+            val cached = fetchFromIndices(defaultEnabled, custom, enabledCustom, "only-if-cached, max-stale=2592000")
+            if (cached.wallpapers.isNotEmpty() && cached.wallpapers != _allWallpapers.value) {
+                _allWallpapers.value = cached.wallpapers
+                _uiState.value = UiState.Success(cached.wallpapers)
+            }
+
+            if (cached.wallpapers.isEmpty() || cached.hasStaleOrMissing) {
+                val fresh = fetchFromIndices(defaultEnabled, custom, enabledCustom, null)
+                if (fresh.wallpapers.isNotEmpty() || cached.wallpapers.isEmpty()) {
+                    if (fresh.wallpapers != _allWallpapers.value || _uiState.value !is UiState.Success) {
+                        _allWallpapers.value = fresh.wallpapers
+                        _uiState.value = UiState.Success(fresh.wallpapers)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (_allWallpapers.value.isEmpty()) {
                 _uiState.value = UiState.Error(e.message ?: "Unknown error")
             }
         }
@@ -289,7 +369,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun toggleCustomIndexEnabled(url: String) {
         viewModelScope.launch {
-            val isCurrentlyEnabled = enabledCustomIndices.value.contains(url)
+            val isCurrentlyEnabled = favoritesRepository.enabledCustomIndices.first().contains(url)
             if (isCurrentlyEnabled) {
                 val indexUrl = if (url.endsWith("index.json")) url else {
                     if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
@@ -310,7 +390,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     suspend fun saveIndexSettings(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
         val toRemove = mutableSetOf<String>()
 
-        if (!defaultEnabled && defaultIndexEnabled.value) {
+        if (!defaultEnabled && favoritesRepository.defaultIndexEnabled.first()) {
             val defaultBaseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL
             val defaultFavorites = _allWallpapers.value
                 .filter { it.baseUrl == defaultBaseUrl && _favorites.value.contains(it.fileName) }
@@ -318,8 +398,8 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             toRemove.addAll(defaultFavorites)
         }
 
-        val prevCustom = customIndices.value
-        val prevEnabledCustom = enabledCustomIndices.value
+        val prevCustom = favoritesRepository.customIndices.first()
+        val prevEnabledCustom = favoritesRepository.enabledCustomIndices.first()
 
         for (url in prevCustom) {
             val indexUrl = if (url.endsWith("index.json")) url else {
@@ -372,10 +452,10 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         return _allWallpapers.value.filter { _favorites.value.contains(it.fileName) }
     }
 
-    fun getSimilarWallpapers(wallpaper: Wallpaper): List<Wallpaper> {
-        val curData = wallpaper.data ?: return emptyList()
+    suspend fun getSimilarWallpapers(wallpaper: Wallpaper): List<Wallpaper> = withContext(Dispatchers.Default) {
+        val curData = wallpaper.data ?: return@withContext emptyList()
         
-        return _allWallpapers.value
+        _allWallpapers.value
             .filter { it.fileName != wallpaper.fileName && it.data != null }
             .map { other ->
                 var score = 0
@@ -441,7 +521,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationEnabled(context: Context, enabled: Boolean) {
         viewModelScope.launch {
             favoritesRepository.setRotationEnabled(enabled)
-            val duration = rotationDuration.value
+            val duration = favoritesRepository.rotationDuration.first()
             scheduleAutoWallpaper(context, enabled, duration)
         }
     }
@@ -461,7 +541,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationDuration(context: Context, durationHours: Int) {
         viewModelScope.launch {
             favoritesRepository.setRotationDuration(durationHours)
-            val enabled = rotationEnabled.value
+            val enabled = favoritesRepository.rotationEnabled.first()
             scheduleAutoWallpaper(context, enabled, durationHours)
         }
     }
@@ -506,9 +586,13 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         viewModelScope.launch {
             _updateState.value = UpdateState.Checking
             try {
-                delay(800)
-                val release = NetworkModule.api.getLatestRelease("https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest")
-                val currentVersion = com.notayan.wallwidgy.update.UpdateManager.getCurrentVersion(context)
+                delay(2500)
+                val appContext = context.applicationContext
+                val (release, currentVersion) = withContext(Dispatchers.IO) {
+                    val rel = NetworkModule.api.getLatestRelease("https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest")
+                    val ver = com.notayan.wallwidgy.update.UpdateManager.getCurrentVersion(appContext)
+                    rel to ver
+                }
                 val targetVersion = release.tagName
                 
                 val isNew = com.notayan.wallwidgy.update.UpdateManager.isNewerVersion(currentVersion, targetVersion)
