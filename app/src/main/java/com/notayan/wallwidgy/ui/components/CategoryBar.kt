@@ -8,7 +8,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.Label
+import com.notayan.wallwidgy.ui.icons.Apartment
+import com.notayan.wallwidgy.ui.icons.AutoAwesome
+import com.notayan.wallwidgy.ui.icons.Brush
+import com.notayan.wallwidgy.ui.icons.DirectionsCar
+import com.notayan.wallwidgy.ui.icons.InvertColors
+import com.notayan.wallwidgy.ui.icons.Label
+import com.notayan.wallwidgy.ui.icons.Landscape
+import com.notayan.wallwidgy.ui.icons.Memory
+import com.notayan.wallwidgy.ui.icons.Minimize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

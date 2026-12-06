@@ -25,6 +25,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import com.notayan.wallwidgy.ui.icons.Casino
+import com.notayan.wallwidgy.ui.icons.Category
+import com.notayan.wallwidgy.ui.icons.Circle
+import com.notayan.wallwidgy.ui.icons.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

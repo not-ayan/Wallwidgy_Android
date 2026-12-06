@@ -45,6 +45,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import com.notayan.wallwidgy.ui.icons.Download
+import com.notayan.wallwidgy.ui.icons.HighQuality
+import com.notayan.wallwidgy.ui.icons.OpenInNew
+import com.notayan.wallwidgy.ui.icons.Save
+import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
+import com.notayan.wallwidgy.ui.icons.Wallpaper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
