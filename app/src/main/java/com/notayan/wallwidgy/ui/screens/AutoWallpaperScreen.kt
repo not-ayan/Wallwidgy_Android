@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -56,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -126,33 +128,43 @@ fun AutoWallpaperScreen(
     LaunchedEffect(hasStoragePermission) {
         if (hasStoragePermission) {
             isWpLoading = true
-            withContext(Dispatchers.IO) {
-                try {
-                    val wm = WallpaperManager.getInstance(context)
-                    val home = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
-                    } else {
-                        wm.drawable
+            try {
+                val (home, lock) = withContext(Dispatchers.IO) {
+                    val appContext = context.applicationContext
+                    val wm = WallpaperManager.getInstance(appContext)
+                    val homeDrawable = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            wm.drawable
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
                     }
-                    val lock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        wm.getFastDrawable(WallpaperManager.FLAG_LOCK) ?: home
-                    } else {
-                        home
-                    }
-                    withContext(Dispatchers.Main) {
-                        homeWallpaperDrawable = home
-                        lockWallpaperDrawable = lock
-                        isWpLoading = false
-                    }
-                } catch (e: SecurityException) {
-                    withContext(Dispatchers.Main) {
-                        isWpLoading = false
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        isWpLoading = false
-                    }
+                    val lockDrawable = try {
+                        when {
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                                wm.getFastDrawable(WallpaperManager.FLAG_LOCK)
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ->
+                                wm.getWallpaperFile(WallpaperManager.FLAG_LOCK)?.use { pfd ->
+                                    decodeScaledWallpaper(appContext, pfd.fileDescriptor)
+                                }
+                            else -> null
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    } ?: homeDrawable
+                    homeDrawable to lockDrawable
                 }
+                homeWallpaperDrawable = home
+                lockWallpaperDrawable = lock
+            } finally {
+                isWpLoading = false
             }
         }
     }
@@ -947,5 +959,25 @@ fun SourceCard(
                 )
             }
         }
+    }
+}
+
+private fun decodeScaledWallpaper(context: Context, fd: java.io.FileDescriptor): Drawable? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFileDescriptor(fd, null, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sampleSize = 1
+    while (bounds.outWidth / (sampleSize * 2) >= 1080 && bounds.outHeight / (sampleSize * 2) >= 1080) {
+        sampleSize *= 2
+    }
+    try {
+        android.system.Os.lseek(fd, 0L, android.system.OsConstants.SEEK_SET)
+    } catch (_: Throwable) {
+        return null
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeFileDescriptor(fd, null, decodeOpts)?.let { bmp ->
+        BitmapDrawable(context.resources, bmp)
     }
 }
