@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,9 +81,9 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.notayan.wallwidgy.ui.components.shimmerEffect
@@ -201,7 +202,7 @@ fun WallpaperDetailScreen(
     LaunchedEffect(currentWallpaper.fileName, metaAccentColor) {
         withContext(Dispatchers.IO) {
             try {
-                val loader = ImageLoader(context)
+                val loader = context.imageLoader
                 val req = ImageRequest.Builder(context)
                     .data(currentWallpaper.cacheUrl)
                     .allowHardware(false)
@@ -352,16 +353,19 @@ fun WallpaperDetailScreen(
             contentScale = ContentScale.Crop
         )
 
-        val overlayBrush = Brush.verticalGradient(
-            colors = listOf(
-                activeAccentColor.copy(alpha = if (isSystemDark) 0.35f else 0.15f),
-                Color.Black.copy(alpha = if (isSystemDark) 0.9f else 0.65f)
-            )
-        )
         Box(
             Modifier
                 .fillMaxSize()
-                .background(overlayBrush)
+                .drawBehind {
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                activeAccentColor.copy(alpha = if (isSystemDark) 0.35f else 0.15f),
+                                Color.Black.copy(alpha = if (isSystemDark) 0.9f else 0.65f)
+                            )
+                        )
+                    )
+                }
         )
 
         // ── Wallpaper Preview Card ──
@@ -433,11 +437,22 @@ fun WallpaperDetailScreen(
                                 )
                             }
                     ) {
-                        SubcomposeAsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(imageUrl)
-                                .crossfade(true)
-                                .build(),
+                        var isPreviewLoading by remember(imageUrl) { mutableStateOf(true) }
+                        if (isPreviewLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(if (isSystemDark) Color(0xFF141414) else Color(0xFFE2E4DC))
+                                    .shimmerEffect(isDark = isSystemDark)
+                            )
+                        }
+                        AsyncImage(
+                            model = remember(imageUrl, context) {
+                                ImageRequest.Builder(context)
+                                    .data(imageUrl)
+                                    .crossfade(150)
+                                    .build()
+                            },
                             contentDescription = currentWallpaper.data?.title,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -446,13 +461,8 @@ fun WallpaperDetailScreen(
                                     translationX = offset.x; translationY = offset.y
                                 },
                             contentScale = ContentScale.Crop,
-                            loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(if (isSystemInDarkTheme()) Color(0xFF141414) else Color(0xFFE2E4DC))
-                                        .shimmerEffect()
-                                )
+                            onState = { state ->
+                                isPreviewLoading = state is AsyncImagePainter.State.Loading
                             }
                         )
                     }
@@ -645,7 +655,7 @@ fun WallpaperDetailScreen(
                                         isHdLoaded = true
                                         scope.launch {
                                             try {
-                                                val loader = ImageLoader(context)
+                                                val loader = context.imageLoader
                                                 val req = ImageRequest.Builder(context)
                                                     .data(currentWallpaper.mainUrl)
                                                     .allowHardware(false)
@@ -717,7 +727,9 @@ fun WallpaperDetailScreen(
                         }
 
                         // Similar Wallpapers Horizontal List
-                        val similar = remember(currentWallpaper) { viewModel.getSimilarWallpapers(currentWallpaper) }
+                        val similar by produceState(initialValue = emptyList<Wallpaper>(), currentWallpaper) {
+                            value = viewModel.getSimilarWallpapers(currentWallpaper)
+                        }
                         if (similar.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(
@@ -1700,7 +1712,7 @@ private fun applyWallpaper(
     scope.launch(Dispatchers.IO) {
         try {
             val url = wallpaper.mainUrl
-            val loader = ImageLoader(context)
+            val loader = context.imageLoader
             val req = ImageRequest.Builder(context).data(url).allowHardware(false).build()
             val res = loader.execute(req)
             if (res is SuccessResult) {
@@ -1731,7 +1743,7 @@ private fun applyUsingSystem(
     scope.launch(Dispatchers.IO) {
         try {
             val url = wallpaper.mainUrl
-            val loader = ImageLoader(context)
+            val loader = context.imageLoader
             val req = ImageRequest.Builder(context).data(url).allowHardware(false).build()
             val res = loader.execute(req)
             if (res is SuccessResult) {

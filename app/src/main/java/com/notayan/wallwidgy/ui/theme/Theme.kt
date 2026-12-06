@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -48,21 +49,23 @@ fun WallwidgyTheme(
     customAccentColor: Int = 0xFF4C663B.toInt(),
     content: @Composable () -> Unit
 ) {
-    val customColor = Color(customAccentColor)
-    val baseColorScheme = when {
-        monetEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val context = LocalContext.current
+    val colorScheme = remember(darkTheme, monetEnabled, customAccentColor) {
+        val customColor = Color(customAccentColor)
+        val baseColorScheme = when {
+            monetEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            else -> getCustomColorScheme(customColor, darkTheme)
         }
-        else -> getCustomColorScheme(customColor, darkTheme)
-    }
 
-    // Adjusting colors to be a bit lighter than the darkest system shade, forcing deep black background in dark mode
-    val colorScheme = baseColorScheme.copy(
-        background = if (darkTheme) Color(0xFF0A0A0A) else Color(0xFFFAF9F6), // Force exact background color
-        surface = baseColorScheme.surfaceVariant, // Lighter than 'surface'
-        surfaceVariant = baseColorScheme.secondaryContainer.copy(alpha = 0.5f) // Even lighter for secondary elements
-    )
+        // Adjusting colors to be a bit lighter than the darkest system shade, forcing deep black background in dark mode
+        baseColorScheme.copy(
+            background = if (darkTheme) Color(0xFF0A0A0A) else Color(0xFFFAF9F6), // Force exact background color
+            surface = baseColorScheme.surfaceVariant, // Lighter than 'surface'
+            surfaceVariant = baseColorScheme.secondaryContainer.copy(alpha = 0.5f) // Even lighter for secondary elements
+        )
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,

@@ -70,8 +70,13 @@ fun CategoryBar(
             }
         }
         
-        items(categories) { categoryName ->
-            val id = categoryName.lowercase()
+        items(categories, key = { it }) { categoryName ->
+            val id = remember(categoryName) { categoryName.lowercase() }
+            val label = remember(categoryName) {
+                categoryName.split(" ").joinToString(" ") { word ->
+                    word.replaceFirstChar { it.uppercase() }
+                }
+            }
             val isSelected = selectedCategories.any { it.removePrefix("#").trim().lowercase() == id }
             val icon = CATEGORY_ICONS[id] ?: Icons.AutoMirrored.Filled.Label
             
@@ -94,9 +99,7 @@ fun CategoryBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        categoryName.split(" ").joinToString(" ") { word ->
-                            word.replaceFirstChar { it.uppercase() }
-                        },
+                        label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium
                     )

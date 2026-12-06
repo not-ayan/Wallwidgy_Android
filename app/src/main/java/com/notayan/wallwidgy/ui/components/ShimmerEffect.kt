@@ -1,63 +1,110 @@
 package com.notayan.wallwidgy.ui.components
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
-fun Modifier.shimmerEffect(): Modifier = composed {
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val startOffsetX by transition.animateFloat(
-        initialValue = -2 * size.width.toFloat(),
-        targetValue = 2 * size.width.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing)
-        ),
-        label = "shimmerOffsetX"
-    )
+private class ShimmerNode(var isDark: Boolean) : Modifier.Node(), DrawModifierNode {
+    private var progress = 0f
+    private var animJob: Job? = null
+    private var cachedWidth = -1f
+    private var cachedHeight = -1f
+    private var cachedDark = isDark
+    private var cachedBrush: Brush? = null
 
-    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val highlightColor = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.White.copy(alpha = 0.5f)
+    override fun onAttach() {
+        animJob = coroutineScope.launch {
+            val durationMs = 1200L
+            val startTime = withInfiniteAnimationFrameMillis { it }
+            while (isActive) {
+                withInfiniteAnimationFrameMillis { frameTime ->
+                    val elapsed = (frameTime - startTime) % durationMs
+                    progress = elapsed.toFloat() / durationMs.toFloat()
+                    invalidateDraw()
+                }
+            }
+        }
     }
 
-    background(
-        brush = Brush.linearGradient(
-            colors = listOf(
-                Color.Transparent,
-                highlightColor,
-                Color.Transparent
-            ),
-            start = Offset(startOffsetX, 0f),
-            end = Offset(startOffsetX + size.width.toFloat(), size.height.toFloat())
-        )
-    ).onGloballyPositioned {
-        size = it.size
+    override fun onDetach() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return
+        if (cachedBrush == null || cachedWidth != w || cachedHeight != h || cachedDark != isDark) {
+            val highlight = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.5f)
+            cachedBrush = Brush.linearGradient(
+                colors = listOf(Color.Transparent, highlight, Color.Transparent),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+            cachedWidth = w
+            cachedHeight = h
+            cachedDark = isDark
+        }
+        val brush = cachedBrush ?: return
+        val offsetX = (-2f * w) + progress * (4f * w)
+        clipRect {
+            translate(left = offsetX) {
+                drawRect(brush = brush, size = Size(w, h))
+            }
+        }
     }
 }
+
+private data class ShimmerElement(val isDark: Boolean) : ModifierNodeElement<ShimmerNode>() {
+    override fun create(): ShimmerNode = ShimmerNode(isDark)
+    override fun update(node: ShimmerNode) {
+        if (node.isDark != isDark) {
+            node.isDark = isDark
+            node.invalidateDraw()
+        }
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "shimmerEffect"
+        properties["isDark"] = isDark
+    }
+}
+
+fun Modifier.shimmerEffect(isDark: Boolean): Modifier = this.then(ShimmerElement(isDark))
+
+@Composable
+fun Modifier.shimmerEffect(): Modifier = shimmerEffect(isSystemInDarkTheme())
 
 @Composable
 fun WallpaperGridSkeleton(
     isDesktopSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = isSystemInDarkTheme()
     val skeletonItems = remember(isDesktopSelected) {
         if (isDesktopSelected) {
             List(8) { 1.77f }
@@ -84,20 +131,14 @@ fun WallpaperGridSkeleton(
     ) {
         items(skeletonItems.size) { index ->
             val aspectRatio = skeletonItems[index]
-            Card(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(aspectRatio),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shimmerEffect()
-                )
-            }
+                    .aspectRatio(aspectRatio)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .shimmerEffect(isDark)
+            )
         }
     }
 }

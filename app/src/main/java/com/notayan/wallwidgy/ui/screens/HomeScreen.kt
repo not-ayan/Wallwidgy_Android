@@ -80,7 +80,7 @@ fun HomeScreen(
     }
 
     // Restore scroll position when filter key changes or new filtered list loaded
-    LaunchedEffect(filterKey, filteredWallpapers) {
+    LaunchedEffect(filterKey, filteredWallpapers.size) {
         if (lastAppliedKey != filterKey) {
             val saved = viewModel.getScrollPosition(filterKey)
             if (saved != null) {
@@ -261,7 +261,7 @@ fun HomeScreen(
                     verticalItemSpacing = 16.dp,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredWallpapers, key = { it.fileName }) { wallpaper ->
+                    items(filteredWallpapers, key = { it.fileName }, contentType = { "wallpaper" }) { wallpaper ->
                         WallpaperCard(
                             wallpaper = wallpaper,
                             isFavorite = favorites.contains(wallpaper.fileName),

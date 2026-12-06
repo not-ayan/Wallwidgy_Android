@@ -1,27 +1,32 @@
 package com.notayan.wallwidgy.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
-import androidx.compose.ui.platform.LocalContext
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
-import com.notayan.wallwidgy.network.WallpaperApi
+
+private val CardShape = RoundedCornerShape(24.dp)
+private val FavoriteBgColor = Color.Black.copy(alpha = 0.4f)
 
 @Composable
 fun WallpaperCard(
@@ -31,60 +36,60 @@ fun WallpaperCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Dynamic aspect ratio: 1.77 for Desktop (16:9), 0.7 for Mobile (~9:13)
     val aspectRatio = if (wallpaper.orientation.equals("Desktop", ignoreCase = true)) 1.77f else 0.7f
-    
-    Card(
+    val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val imageUrl = wallpaper.cacheUrl
+    val request = remember(imageUrl, context) {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .crossfade(150)
+            .build()
+    }
+    var isLoading by remember(imageUrl) { mutableStateOf(true) }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            .clip(CardShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(wallpaper.cacheUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = wallpaper.fileName,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            ) {
-                val state = painter.state
-                if (state is AsyncImagePainter.State.Loading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .shimmerEffect()
-                    )
-                } else {
-                    SubcomposeAsyncImageContent()
-                }
-            }
-            
-            // Simplified Favorite Button (Bottom Right)
-            Surface(
-                onClick = { onToggleFavorite() },
+        if (isLoading) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-                    .size(36.dp),
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.4f),
-                contentColor = Color.White
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isFavorite) Color.Red else Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    .fillMaxSize()
+                    .shimmerEffect(isDark)
+            )
+        }
+
+        AsyncImage(
+            model = request,
+            contentDescription = wallpaper.fileName,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onState = { state ->
+                isLoading = state is AsyncImagePainter.State.Loading
             }
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp)
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(FavoriteBgColor)
+                .clickable(onClick = onToggleFavorite),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorite",
+                tint = if (isFavorite) Color.Red else Color.White,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
