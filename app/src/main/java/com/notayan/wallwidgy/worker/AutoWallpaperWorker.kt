@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -24,6 +25,8 @@ import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.repository.FavoritesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -66,13 +69,19 @@ internal fun filterRotationCandidates(
 internal fun pickNextWallpaper(
     candidates: List<Wallpaper>,
     lastFileName: String?,
+    excludeFileName: String? = null,
     random: Random = Random
 ): Wallpaper? {
     if (candidates.isEmpty()) return null
-    val pool = if (candidates.size > 1 && !lastFileName.isNullOrEmpty()) {
-        candidates.filter { it.fileName != lastFileName }.ifEmpty { candidates }
+    val withoutExcluded = if (!excludeFileName.isNullOrEmpty()) {
+        candidates.filter { it.fileName != excludeFileName }.ifEmpty { candidates }
     } else {
         candidates
+    }
+    val pool = if (withoutExcluded.size > 1 && !lastFileName.isNullOrEmpty()) {
+        withoutExcluded.filter { it.fileName != lastFileName }.ifEmpty { withoutExcluded }
+    } else {
+        withoutExcluded
     }
     return pool[random.nextInt(pool.size)]
 }
@@ -118,15 +127,6 @@ class AutoWallpaperWorker(
             return@withContext retryOrFail()
         }
 
-        val candidates = filterRotationCandidates(
-            wallpapers = allFetched,
-            mode = snapshot.mode,
-            rotationValue = snapshot.value,
-            favorites = snapshot.favorites
-        )
-        val selectedWp = pickNextWallpaper(candidates, snapshot.lastFile)
-            ?: return@withContext Result.success()
-
         try {
             val wm = WallpaperManager.getInstance(applicationContext)
             val dm = applicationContext.resources.displayMetrics
@@ -139,36 +139,87 @@ class AutoWallpaperWorker(
                 ?.coerceIn(dm.heightPixels, dm.heightPixels * 2)
                 ?: dm.heightPixels
 
-            val req = ImageRequest.Builder(applicationContext)
-                .data(selectedWp.mainUrl)
-                .size(targetWidth, targetHeight)
-                .scale(Scale.FIT)
-                .allowHardware(false)
-                .memoryCachePolicy(CachePolicy.DISABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .build()
-            val res = applicationContext.imageLoader.execute(req)
-            if (res is SuccessResult) {
-                val bmp = (res.drawable as? BitmapDrawable)?.bitmap
-                if (bmp != null) {
-                    val flags = when (snapshot.target) {
-                        "home" -> WallpaperManager.FLAG_SYSTEM
-                        "lock" -> WallpaperManager.FLAG_LOCK
-                        "both" -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                        else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        wm.setBitmap(bmp, null, true, flags)
-                    } else {
-                        wm.setBitmap(bmp)
-                    }
+            val useSeparateForBoth =
+                snapshot.separateScreens &&
+                    snapshot.target == "both" &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+
+            if (useSeparateForBoth) {
+                val homeCandidates = filterRotationCandidates(
+                    wallpapers = allFetched,
+                    mode = snapshot.mode,
+                    rotationValue = snapshot.value,
+                    favorites = snapshot.favorites
+                )
+                val homeWp = pickNextWallpaper(homeCandidates, snapshot.lastFile)
+                    ?: return@withContext Result.success()
+
+                val lockValue = if (snapshot.mode == "category" && snapshot.lockCategory.isNotBlank()) {
+                    snapshot.lockCategory
+                } else {
+                    snapshot.value
+                }
+                val lockCandidates = filterRotationCandidates(
+                    wallpapers = allFetched,
+                    mode = snapshot.mode,
+                    rotationValue = lockValue,
+                    favorites = snapshot.favorites
+                )
+                val lockWp = pickNextWallpaper(
+                    candidates = lockCandidates,
+                    lastFileName = snapshot.lastLockFile,
+                    excludeFileName = homeWp.fileName
+                ) ?: return@withContext Result.success()
+
+                val (homeBmp, lockBmp) = coroutineScope {
+                    val homeDeferred = async { fetchBitmap(homeWp.mainUrl, targetWidth, targetHeight) }
+                    val lockDeferred = async { fetchBitmap(lockWp.mainUrl, targetWidth, targetHeight) }
+                    homeDeferred.await() to lockDeferred.await()
+                }
+                if (homeBmp != null && lockBmp != null) {
+                    wm.setBitmap(homeBmp, null, true, WallpaperManager.FLAG_SYSTEM)
+                    wm.setBitmap(lockBmp, null, true, WallpaperManager.FLAG_LOCK)
                     favoritesRepository.setRotationLastTime(
                         System.currentTimeMillis(),
-                        selectedWp.fileName
+                        fileName = homeWp.fileName,
+                        lockFileName = lockWp.fileName
                     )
-                    showNotification(selectedWp.data?.title ?: selectedWp.fileName)
+                    val homeTitle = homeWp.data?.title ?: homeWp.fileName
+                    val lockTitle = lockWp.data?.title ?: lockWp.fileName
+                    showNotification("Home: $homeTitle • Lock: $lockTitle")
                     return@withContext Result.success()
                 }
+                return@withContext retryOrFail()
+            }
+
+            val candidates = filterRotationCandidates(
+                wallpapers = allFetched,
+                mode = snapshot.mode,
+                rotationValue = snapshot.value,
+                favorites = snapshot.favorites
+            )
+            val selectedWp = pickNextWallpaper(candidates, snapshot.lastFile)
+                ?: return@withContext Result.success()
+
+            val bmp = fetchBitmap(selectedWp.mainUrl, targetWidth, targetHeight)
+            if (bmp != null) {
+                val flags = when (snapshot.target) {
+                    "home" -> WallpaperManager.FLAG_SYSTEM
+                    "lock" -> WallpaperManager.FLAG_LOCK
+                    "both" -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                    else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    wm.setBitmap(bmp, null, true, flags)
+                } else {
+                    wm.setBitmap(bmp)
+                }
+                favoritesRepository.setRotationLastTime(
+                    System.currentTimeMillis(),
+                    selectedWp.fileName
+                )
+                showNotification(selectedWp.data?.title ?: selectedWp.fileName)
+                return@withContext Result.success()
             }
             return@withContext retryOrFail()
         } catch (e: CancellationException) {
@@ -176,6 +227,23 @@ class AutoWallpaperWorker(
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext retryOrFail()
+        }
+    }
+
+    private suspend fun fetchBitmap(url: String, targetWidth: Int, targetHeight: Int): Bitmap? {
+        val req = ImageRequest.Builder(applicationContext)
+            .data(url)
+            .size(targetWidth, targetHeight)
+            .scale(Scale.FIT)
+            .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+        val res = applicationContext.imageLoader.execute(req)
+        return if (res is SuccessResult) {
+            (res.drawable as? BitmapDrawable)?.bitmap
+        } else {
+            null
         }
     }
 

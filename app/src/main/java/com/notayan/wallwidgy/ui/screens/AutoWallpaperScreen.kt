@@ -130,6 +130,8 @@ fun AutoWallpaperScreen(
     val rotationVal by viewModel.rotationValue.collectAsState()
     val duration by viewModel.rotationDuration.collectAsState()
     val target by viewModel.rotationTarget.collectAsState()
+    val separateScreens by viewModel.rotationSeparateScreens.collectAsState()
+    val lockCategory by viewModel.rotationLockCategory.collectAsState()
     val lastTime by viewModel.rotationLastTime.collectAsState()
     val categories by viewModel.availableCategories.collectAsState()
 
@@ -248,6 +250,16 @@ fun AutoWallpaperScreen(
         viewModel.setRotationTarget(newTarget)
     }
 
+    val onToggleSeparateScreens: (Boolean) -> Unit = { separate ->
+        viewModel.setRotationSeparateScreens(separate)
+        if (separate && lockCategory.isEmpty() && categories.isNotEmpty()) {
+            val defaultLock = categories.firstOrNull { it != rotationVal } ?: categories.first()
+            viewModel.setRotationLockCategory(defaultLock)
+        }
+    }
+
+    val separateScreensActive = separateScreens && target == "both"
+
     Column(modifier = Modifier.fillMaxSize()) {
         WallScreenHeader(
             title = "Auto rotate",
@@ -299,9 +311,11 @@ fun AutoWallpaperScreen(
                             lockWallpaper = lockWallpaperBitmap,
                             homeSelected = homeSelected,
                             lockSelected = lockSelected,
+                            separateScreens = separateScreensActive,
                             isLoading = isWpLoading,
                             onToggleHome = toggleHomeTarget,
-                            onToggleLock = toggleLockTarget
+                            onToggleLock = toggleLockTarget,
+                            onToggleSeparateScreens = onToggleSeparateScreens
                         )
                         if (enabled) {
                             RotationStatusCard(lastTime = lastTime, duration = duration)
@@ -320,13 +334,16 @@ fun AutoWallpaperScreen(
                         RotationSourceSection(
                             mode = mode,
                             rotationVal = rotationVal,
+                            lockCategory = lockCategory,
+                            separateScreens = separateScreensActive,
                             categories = categories,
                             colorOptions = colorOptions,
                             onSelectMode = { newMode, defaultVal ->
                                 viewModel.setRotationMode(newMode)
                                 viewModel.setRotationValue(defaultVal)
                             },
-                            onSelectValue = viewModel::setRotationValue
+                            onSelectValue = viewModel::setRotationValue,
+                            onSelectLockCategory = viewModel::setRotationLockCategory
                         )
 
                         IntervalSection(
@@ -383,21 +400,26 @@ fun AutoWallpaperScreen(
                         lockWallpaper = lockWallpaperBitmap,
                         homeSelected = homeSelected,
                         lockSelected = lockSelected,
+                        separateScreens = separateScreensActive,
                         isLoading = isWpLoading,
                         onToggleHome = toggleHomeTarget,
-                        onToggleLock = toggleLockTarget
+                        onToggleLock = toggleLockTarget,
+                        onToggleSeparateScreens = onToggleSeparateScreens
                     )
 
                     RotationSourceSection(
                         mode = mode,
                         rotationVal = rotationVal,
+                        lockCategory = lockCategory,
+                        separateScreens = separateScreensActive,
                         categories = categories,
                         colorOptions = colorOptions,
                         onSelectMode = { newMode, defaultVal ->
                             viewModel.setRotationMode(newMode)
                             viewModel.setRotationValue(defaultVal)
                         },
-                        onSelectValue = viewModel::setRotationValue
+                        onSelectValue = viewModel::setRotationValue,
+                        onSelectLockCategory = viewModel::setRotationLockCategory
                     )
 
                     IntervalSection(
@@ -478,9 +500,11 @@ private fun TargetScreensCard(
     lockWallpaper: ImageBitmap?,
     homeSelected: Boolean,
     lockSelected: Boolean,
+    separateScreens: Boolean,
     isLoading: Boolean,
     onToggleHome: () -> Unit,
-    onToggleLock: () -> Unit
+    onToggleLock: () -> Unit,
+    onToggleSeparateScreens: (Boolean) -> Unit
 ) {
     val tokens = WallTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -506,6 +530,48 @@ private fun TargetScreensCard(
                     onClick = onToggleLock,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(tokens.border)
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Separate wallpapers",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "Use different wallpapers for home and lock screens",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = separateScreens,
+                        onCheckedChange = onToggleSeparateScreens,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = tokens.onAccent,
+                            checkedTrackColor = tokens.accent,
+                            uncheckedThumbColor = tokens.textSecondary,
+                            uncheckedTrackColor = tokens.control,
+                            uncheckedBorderColor = tokens.borderStrong
+                        )
+                    )
+                }
             }
         }
     }
@@ -564,10 +630,13 @@ private fun ScreenTargetPreviewItem(
 private fun RotationSourceSection(
     mode: String,
     rotationVal: String,
+    lockCategory: String,
+    separateScreens: Boolean,
     categories: List<String>,
     colorOptions: List<Pair<String, Color>>,
     onSelectMode: (String, String) -> Unit,
-    onSelectValue: (String) -> Unit
+    onSelectValue: (String) -> Unit,
+    onSelectLockCategory: (String) -> Unit
 ) {
     val tokens = WallTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -619,58 +688,27 @@ private fun RotationSourceSection(
             exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
         ) {
             WallHairlineCard(contentPadding = PaddingValues(14.dp)) {
-                Text(
-                    text = "Selected category",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.textSecondary
-                )
-                Spacer(Modifier.height(8.dp))
-                var expanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded }
-                ) {
-                    val displayCurrent = rotationVal.removePrefix("#").trim().replaceFirstChar {
-                        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
-                    }.ifEmpty { "Select category" }
-
-                    OutlinedTextField(
-                        value = displayCurrent,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        shape = RoundedCornerShape(WallRadius.control),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = tokens.control,
-                            unfocusedContainerColor = tokens.control,
-                            focusedTextColor = tokens.textPrimary,
-                            unfocusedTextColor = tokens.textPrimary,
-                            focusedBorderColor = tokens.accent,
-                            unfocusedBorderColor = tokens.border
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
+                if (separateScreens) {
+                    CategoryDropdownField(
+                        label = "Home screen category",
+                        selectedValue = rotationVal,
+                        categories = categories,
+                        onSelect = onSelectValue
                     )
-
-                    ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        modifier = Modifier.background(tokens.card)
-                    ) {
-                        categories.forEach { cat ->
-                            val displayCat = cat.removePrefix("#").trim().replaceFirstChar {
-                                if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
-                            }
-                            DropdownMenuItem(
-                                text = { Text(displayCat, color = tokens.textPrimary) },
-                                onClick = {
-                                    onSelectValue(cat)
-                                    expanded = false
-                                }
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(14.dp))
+                    CategoryDropdownField(
+                        label = "Lock screen category",
+                        selectedValue = lockCategory.ifEmpty { rotationVal },
+                        categories = categories,
+                        onSelect = onSelectLockCategory
+                    )
+                } else {
+                    CategoryDropdownField(
+                        label = "Selected category",
+                        selectedValue = rotationVal,
+                        categories = categories,
+                        onSelect = onSelectValue
+                    )
                 }
             }
         }
@@ -719,6 +757,70 @@ private fun RotationSourceSection(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryDropdownField(
+    label: String,
+    selectedValue: String,
+    categories: List<String>,
+    onSelect: (String) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = tokens.textSecondary
+    )
+    Spacer(Modifier.height(8.dp))
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded }
+    ) {
+        val displayCurrent = selectedValue.removePrefix("#").trim().replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+        }.ifEmpty { "Select category" }
+
+        OutlinedTextField(
+            value = displayCurrent,
+            onValueChange = {},
+            readOnly = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            shape = RoundedCornerShape(WallRadius.control),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = tokens.control,
+                unfocusedContainerColor = tokens.control,
+                focusedTextColor = tokens.textPrimary,
+                unfocusedTextColor = tokens.textPrimary,
+                focusedBorderColor = tokens.accent,
+                unfocusedBorderColor = tokens.border
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor()
+        )
+
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(tokens.card)
+        ) {
+            categories.forEach { cat ->
+                val displayCat = cat.removePrefix("#").trim().replaceFirstChar {
+                    if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                }
+                DropdownMenuItem(
+                    text = { Text(displayCat, color = tokens.textPrimary) },
+                    onClick = {
+                        onSelect(cat)
+                        expanded = false
+                    }
+                )
             }
         }
     }

@@ -91,6 +91,12 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val rotationTarget = favoritesRepository.rotationTarget
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "both")
 
+    val rotationSeparateScreens = favoritesRepository.rotationSeparateScreens
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val rotationLockCategory = favoritesRepository.rotationLockCategory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     val rotationLastTime = favoritesRepository.rotationLastTime
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
@@ -473,6 +479,21 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationTarget(target: String) {
         viewModelScope.launch {
             favoritesRepository.setRotationTarget(target)
+        }
+    }
+
+    fun setRotationSeparateScreens(separate: Boolean) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationSeparateScreens(separate)
+            if (separate && rotationTarget.value != "both") {
+                favoritesRepository.setRotationTarget("both")
+            }
+        }
+    }
+
+    fun setRotationLockCategory(category: String) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationLockCategory(category)
         }
     }
 

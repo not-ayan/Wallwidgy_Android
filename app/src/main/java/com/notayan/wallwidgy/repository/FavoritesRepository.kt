@@ -19,7 +19,10 @@ data class RotationSnapshot(
     val mode: String,
     val value: String,
     val target: String,
+    val separateScreens: Boolean = false,
+    val lockCategory: String = "",
     val lastFile: String?,
+    val lastLockFile: String? = null,
     val defaultIndexEnabled: Boolean,
     val customIndices: Set<String>,
     val enabledCustomIndices: Set<String>,
@@ -39,8 +42,11 @@ class FavoritesRepository(val context: Context) {
     private val ROTATION_VALUE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_value")
     private val ROTATION_DURATION_KEY = androidx.datastore.preferences.core.intPreferencesKey("rotation_duration")
     private val ROTATION_TARGET_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_target")
+    private val ROTATION_SEPARATE_SCREENS_KEY = booleanPreferencesKey("rotation_separate_screens")
+    private val ROTATION_LOCK_CATEGORY_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_lock_category")
     private val ROTATION_LAST_TIME_KEY = androidx.datastore.preferences.core.longPreferencesKey("rotation_last_time")
     private val ROTATION_LAST_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_file")
+    private val ROTATION_LAST_LOCK_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_lock_file")
     private val SEMANTIC_SEARCH_ENABLED_KEY = booleanPreferencesKey("semantic_search_enabled")
 
     val favorites: Flow<Set<String>> = context.dataStore.data
@@ -114,6 +120,18 @@ class FavoritesRepository(val context: Context) {
     val rotationTarget: Flow<String> = context.dataStore.data
         .map { preferences ->
             preferences[ROTATION_TARGET_KEY] ?: "both"
+        }
+        .distinctUntilChanged()
+
+    val rotationSeparateScreens: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_SEPARATE_SCREENS_KEY] ?: false
+        }
+        .distinctUntilChanged()
+
+    val rotationLockCategory: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_LOCK_CATEGORY_KEY] ?: ""
         }
         .distinctUntilChanged()
 
@@ -261,11 +279,30 @@ class FavoritesRepository(val context: Context) {
         }
     }
 
-    suspend fun setRotationLastTime(time: Long, fileName: String? = null) {
+    suspend fun setRotationSeparateScreens(separate: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_SEPARATE_SCREENS_KEY] = separate
+        }
+    }
+
+    suspend fun setRotationLockCategory(category: String) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_LOCK_CATEGORY_KEY] = category
+        }
+    }
+
+    suspend fun setRotationLastTime(
+        time: Long,
+        fileName: String? = null,
+        lockFileName: String? = null
+    ) {
         context.dataStore.edit { preferences ->
             preferences[ROTATION_LAST_TIME_KEY] = time
             if (fileName != null) {
                 preferences[ROTATION_LAST_FILE_KEY] = fileName
+            }
+            if (lockFileName != null) {
+                preferences[ROTATION_LAST_LOCK_FILE_KEY] = lockFileName
             }
         }
     }
@@ -277,7 +314,10 @@ class FavoritesRepository(val context: Context) {
             mode = preferences[ROTATION_MODE_KEY] ?: "random",
             value = preferences[ROTATION_VALUE_KEY] ?: "",
             target = preferences[ROTATION_TARGET_KEY] ?: "both",
+            separateScreens = preferences[ROTATION_SEPARATE_SCREENS_KEY] ?: false,
+            lockCategory = preferences[ROTATION_LOCK_CATEGORY_KEY] ?: "",
             lastFile = preferences[ROTATION_LAST_FILE_KEY],
+            lastLockFile = preferences[ROTATION_LAST_LOCK_FILE_KEY],
             defaultIndexEnabled = preferences[DEFAULT_INDEX_ENABLED_KEY] ?: true,
             customIndices = preferences[CUSTOM_INDICES_KEY] ?: emptySet(),
             enabledCustomIndices = preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet(),

@@ -89,4 +89,21 @@ class AutoWallpaperSelectorTest {
         assertEquals("one.jpg", pickNextWallpaper(listOf(first), lastFileName = "one.jpg", random = rng)?.fileName)
         assertNull(pickNextWallpaper(emptyList(), lastFileName = "one.jpg", random = rng))
     }
+
+    @Test
+    fun pickNextWallpaperExcludesHomeWallpaperForLockScreen() {
+        val home = wp("home.jpg", category = "#Anime")
+        val lock = wp("lock.jpg", category = "#Nature")
+        val rng = Random(0)
+
+        repeat(20) {
+            val picked = pickNextWallpaper(
+                candidates = listOf(home, lock),
+                lastFileName = "lock.jpg",
+                excludeFileName = "home.jpg",
+                random = rng
+            )
+            assertEquals("lock.jpg", picked?.fileName)
+        }
+    }
 }
