@@ -68,34 +68,34 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     val monetEnabled = favoritesRepository.monetEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val customAccentColor = favoritesRepository.customAccentColor
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0xFF4C663B.toInt())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0xFF4C663B.toInt())
 
     val recentColors = favoritesRepository.recentColors
-        .stateIn(viewModelScope, SharingStarted.Eagerly, listOf(0xFF4C663B.toInt(), 0xFF2196F3.toInt(), 0xFFE91E63.toInt(), 0xFF9C27B0.toInt(), 0xFFFF9800.toInt()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf(0xFF4C663B.toInt(), 0xFF2196F3.toInt(), 0xFFE91E63.toInt(), 0xFF9C27B0.toInt(), 0xFFFF9800.toInt()))
 
     val rotationEnabled = favoritesRepository.rotationEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val rotationMode = favoritesRepository.rotationMode
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "random")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "random")
 
     val rotationValue = favoritesRepository.rotationValue
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val rotationDuration = favoritesRepository.rotationDuration
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 24)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 24)
 
     val rotationTarget = favoritesRepository.rotationTarget
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "both")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "both")
 
     val rotationLastTime = favoritesRepository.rotationLastTime
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val semanticSearchEnabled = favoritesRepository.semanticSearchEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _semanticModelState = MutableStateFlow<ModelState>(ModelState.NotDownloaded)
     val semanticModelState: StateFlow<ModelState> = _semanticModelState.asStateFlow()
@@ -207,42 +207,33 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     private fun fetchWallpapers(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
         viewModelScope.launch {
-            _uiState.value = UiState.Loading
             try {
-                val sorted = withContext(Dispatchers.IO) {
-                    val allFetched = mutableListOf<Wallpaper>()
-
-                    if (defaultEnabled) {
-                        try {
-                            val response = NetworkModule.api.getWallpapers(com.notayan.wallwidgy.network.WallpaperApi.BASE_URL + "index.json")
-                            allFetched.addAll(response.map { it.copy(baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL) })
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    for (url in custom) {
-                        if (enabledCustom.contains(url)) {
-                            try {
-                                val indexUrl = if (url.endsWith("index.json")) url else {
-                                    if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                                }
-                                val baseUrl = indexUrl.substringBeforeLast("index.json")
-                                val response = NetworkModule.api.getWallpapers(indexUrl)
-                                allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }
-                    }
-
-                    allFetched.sortedByDescending { it.timestamp }
+                val cached = NetworkModule.fetchIndices(
+                    defaultEnabled = defaultEnabled,
+                    custom = custom,
+                    enabledCustom = enabledCustom,
+                    cacheControl = "only-if-cached, max-stale=2592000",
+                    checkStaleEtag = true
+                )
+                if (cached.wallpapers.isNotEmpty()) {
+                    _allWallpapers.value = cached.wallpapers
+                    _uiState.value = UiState.Success(cached.wallpapers)
+                    if (!cached.hasStaleOrMissing) return@launch
+                } else {
+                    _uiState.value = UiState.Loading
                 }
 
-                _allWallpapers.value = sorted
-                _uiState.value = UiState.Success(sorted)
+                val fresh = NetworkModule.fetchIndices(
+                    defaultEnabled = defaultEnabled,
+                    custom = custom,
+                    enabledCustom = enabledCustom
+                )
+                _allWallpapers.value = fresh.wallpapers
+                _uiState.value = UiState.Success(fresh.wallpapers)
             } catch (e: Exception) {
-                _uiState.value = UiState.Error(e.message ?: "Unknown error")
+                if (_uiState.value !is UiState.Success) {
+                    _uiState.value = UiState.Error(e.message ?: "Unknown error")
+                }
             }
         }
     }

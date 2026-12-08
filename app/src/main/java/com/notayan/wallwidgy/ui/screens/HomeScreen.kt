@@ -35,8 +35,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +61,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.notayan.wallwidgy.data.Wallpaper
+import com.notayan.wallwidgy.ui.icons.CloudOff
+import com.notayan.wallwidgy.ui.icons.ImageSearch
 import com.notayan.wallwidgy.ui.components.CategoryBar
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase

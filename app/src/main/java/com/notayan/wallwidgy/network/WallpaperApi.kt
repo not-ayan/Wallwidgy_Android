@@ -7,7 +7,16 @@ import retrofit2.http.Url
 
 interface WallpaperApi {
     @GET
-    suspend fun getWallpapers(@Url url: String): List<Wallpaper>
+    suspend fun getWallpapersResponse(
+        @Url url: String,
+        @Header("Cache-Control") cacheControl: String? = null
+    ): retrofit2.Response<List<Wallpaper>>
+
+    @GET
+    suspend fun getWallpapers(
+        @Url url: String,
+        @Header("Cache-Control") cacheControl: String? = null
+    ): List<Wallpaper>
 
     @GET
     suspend fun getLatestRelease(

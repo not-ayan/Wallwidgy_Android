@@ -26,11 +26,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -67,12 +65,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
-import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.repository.FavoritesRepository
+import com.notayan.wallwidgy.ui.icons.Autorenew
 import com.notayan.wallwidgy.ui.components.OpeningMotionOverlay
 import com.notayan.wallwidgy.ui.components.WallHairlineDivider
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
@@ -113,7 +107,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        configureCoilIfNeeded()
         currentIntentState = intent
 
         val favoritesRepository = FavoritesRepository(this)
@@ -401,39 +394,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun configureCoilIfNeeded() {
-        if (coilConfigured) return
-        synchronized(Companion) {
-            if (coilConfigured) return
-            val appCtx = applicationContext
-            Coil.setImageLoader(
-                ImageLoader.Builder(appCtx)
-                    .okHttpClient(NetworkModule.okHttpClient)
-                    .memoryCache {
-                        MemoryCache.Builder(appCtx)
-                            .maxSizePercent(0.28)
-                            .build()
-                    }
-                    .diskCache {
-                        DiskCache.Builder()
-                            .directory(appCtx.cacheDir.resolve("coil_cache"))
-                            .maxSizeBytes(150L * 1024L * 1024L)
-                            .build()
-                    }
-                    .bitmapFactoryMaxParallelism(2)
-                    .respectCacheHeaders(false)
-                    .allowRgb565(true)
-                    .crossfade(false)
-                    .build()
-            )
-            coilConfigured = true
-        }
-    }
-
-    companion object {
-        @Volatile
-        private var coilConfigured = false
     }
 }

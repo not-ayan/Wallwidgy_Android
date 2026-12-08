@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.WallpaperManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.widget.Toast
@@ -52,13 +54,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +94,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.notayan.wallwidgy.ui.icons.Casino
+import com.notayan.wallwidgy.ui.icons.Category
+import com.notayan.wallwidgy.ui.icons.Circle
+import com.notayan.wallwidgy.ui.icons.Palette
+import com.notayan.wallwidgy.ui.icons.Wallpaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.notayan.wallwidgy.ui.components.WallEase
@@ -156,24 +158,39 @@ fun AutoWallpaperScreen(
     LaunchedEffect(hasStoragePermission) {
         isWpLoading = true
         val (homeBmp, lockBmp) = withContext(Dispatchers.IO) {
-            try {
-                val wm = WallpaperManager.getInstance(context)
-                val homeDrawable = wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
-                val lockDrawable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    wm.getFastDrawable(WallpaperManager.FLAG_LOCK) ?: homeDrawable
+            val appContext = context.applicationContext
+            val wm = WallpaperManager.getInstance(appContext)
+            val homeDrawable = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
                 } else {
-                    homeDrawable
+                    @Suppress("DEPRECATION")
+                    wm.drawable
                 }
-                val homeScaled = drawableToPreviewImageBitmap(homeDrawable)
-                val lockScaled = if (lockDrawable === homeDrawable) {
-                    homeScaled
-                } else {
-                    drawableToPreviewImageBitmap(lockDrawable) ?: homeScaled
-                }
-                homeScaled to lockScaled
-            } catch (_: Exception) {
-                null to null
+            } catch (_: Throwable) {
+                null
             }
+            val lockDrawable = try {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                        wm.getFastDrawable(WallpaperManager.FLAG_LOCK)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ->
+                        wm.getWallpaperFile(WallpaperManager.FLAG_LOCK)?.use { pfd ->
+                            decodeScaledWallpaper(appContext, pfd.fileDescriptor)
+                        }
+                    else -> null
+                }
+            } catch (_: Throwable) {
+                null
+            } ?: homeDrawable
+
+            val homeScaled = drawableToPreviewImageBitmap(homeDrawable)
+            val lockScaled = if (lockDrawable === homeDrawable) {
+                homeScaled
+            } else {
+                drawableToPreviewImageBitmap(lockDrawable) ?: homeScaled
+            }
+            homeScaled to lockScaled
         }
         homeWallpaperBitmap = homeBmp
         lockWallpaperBitmap = lockBmp
@@ -907,6 +924,26 @@ fun PhoneMockup(
                 )
             }
         }
+    }
+}
+
+private fun decodeScaledWallpaper(context: android.content.Context, fd: java.io.FileDescriptor): Drawable? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFileDescriptor(fd, null, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sampleSize = 1
+    while (bounds.outWidth / (sampleSize * 2) >= 720 && bounds.outHeight / (sampleSize * 2) >= 720) {
+        sampleSize *= 2
+    }
+    try {
+        android.system.Os.lseek(fd, 0L, android.system.OsConstants.SEEK_SET)
+    } catch (_: Throwable) {
+        return null
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeFileDescriptor(fd, null, decodeOpts)?.let { bmp ->
+        BitmapDrawable(context.resources, bmp)
     }
 }
 
