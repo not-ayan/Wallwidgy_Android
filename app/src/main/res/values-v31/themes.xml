@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Wallwidgy" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAF9F6</item>
+        <item name="android:windowSplashScreenBackground">#FAF9F6</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_empty</item>
+    </style>
+</resources>

@@ -1,8 +1,10 @@
 package com.notayan.wallwidgy.data
 
-import kotlinx.serialization.Serializable
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class Wallpaper(
     @SerialName("file_name") val fileName: String,
@@ -24,6 +26,7 @@ val Wallpaper.cacheUrl: String
 val Wallpaper.mainUrl: String
     get() = "${baseUrl ?: com.notayan.wallwidgy.network.WallpaperApi.BASE_URL}main/$fileMainName"
 
+@Immutable
 @Serializable
 data class WallpaperMetadata(
     val title: String? = null,

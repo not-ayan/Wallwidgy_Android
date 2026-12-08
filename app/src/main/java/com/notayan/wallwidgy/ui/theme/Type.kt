@@ -20,21 +20,96 @@ val Aspekta = FontFamily(
 
 private val defaultTypography = Typography()
 
-// Set of Material typography styles using Aspekta font
 val Typography = Typography(
-    displayLarge = defaultTypography.displayLarge.copy(fontFamily = Aspekta),
-    displayMedium = defaultTypography.displayMedium.copy(fontFamily = Aspekta),
-    displaySmall = defaultTypography.displaySmall.copy(fontFamily = Aspekta),
-    headlineLarge = defaultTypography.headlineLarge.copy(fontFamily = Aspekta),
-    headlineMedium = defaultTypography.headlineMedium.copy(fontFamily = Aspekta),
-    headlineSmall = defaultTypography.headlineSmall.copy(fontFamily = Aspekta),
-    titleLarge = defaultTypography.titleLarge.copy(fontFamily = Aspekta),
-    titleMedium = defaultTypography.titleMedium.copy(fontFamily = Aspekta),
-    titleSmall = defaultTypography.titleSmall.copy(fontFamily = Aspekta),
-    bodyLarge = defaultTypography.bodyLarge.copy(fontFamily = Aspekta),
-    bodyMedium = defaultTypography.bodyMedium.copy(fontFamily = Aspekta),
-    bodySmall = defaultTypography.bodySmall.copy(fontFamily = Aspekta),
-    labelLarge = defaultTypography.labelLarge.copy(fontFamily = Aspekta),
-    labelMedium = defaultTypography.labelMedium.copy(fontFamily = Aspekta),
-    labelSmall = defaultTypography.labelSmall.copy(fontFamily = Aspekta)
+    displayLarge = defaultTypography.displayLarge.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.5).sp
+    ),
+    displayMedium = defaultTypography.displayMedium.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.4).sp
+    ),
+    displaySmall = defaultTypography.displaySmall.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp
+    ),
+    headlineLarge = defaultTypography.headlineLarge.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp
+    ),
+    headlineMedium = defaultTypography.headlineMedium.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.25).sp
+    ),
+    headlineSmall = defaultTypography.headlineSmall.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    titleLarge = defaultTypography.titleLarge.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    titleMedium = defaultTypography.titleMedium.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    titleSmall = defaultTypography.titleSmall.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodyLarge = defaultTypography.bodyLarge.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    ),
+    bodyMedium = defaultTypography.bodyMedium.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = defaultTypography.bodySmall.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp
+    ),
+    labelLarge = defaultTypography.labelLarge.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 18.sp
+    ),
+    labelMedium = defaultTypography.labelMedium.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = defaultTypography.labelSmall.copy(
+        fontFamily = Aspekta,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
+    )
 )
+
+val TextStyle.tabular: TextStyle
+    get() = copy(fontFeatureSettings = "tnum")

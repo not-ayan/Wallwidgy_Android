@@ -3,135 +3,224 @@ package com.notayan.wallwidgy.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
+@Immutable
+data class WallTokens(
+    val isDark: Boolean,
+    val bg: Color,
+    val card: Color,
+    val control: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val border: Color,
+    val borderStrong: Color,
+    val gridLine: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val highContrastCta: Color,
+    val onHighContrastCta: Color,
+    val danger: Color
+)
+
+private val DefaultDarkTokens = WallTokens(
+    isDark = true,
+    bg = WallBg,
+    card = WallSurfaceElevated,
+    control = WallSurface,
+    textPrimary = WallText,
+    textSecondary = WallTextSecondary,
+    border = WallBorder,
+    borderStrong = Color(0x26FFFFFF),
+    gridLine = WallOutlineSubtle,
+    accent = WallPrimary,
+    onAccent = WallOnPrimary,
+    highContrastCta = Color(0xFFF3F4EE),
+    onHighContrastCta = Color(0xFF10120E),
+    danger = Color(0xFFE57373)
+)
+
+private val DefaultLightTokens = WallTokens(
+    isDark = false,
+    bg = WallBgLight,
+    card = WallSurfaceElevatedLight,
+    control = WallSurfaceLight,
+    textPrimary = WallTextLight,
+    textSecondary = WallTextSecondaryLight,
+    border = WallBorderLight,
+    borderStrong = Color(0x24000000),
+    gridLine = WallOutlineSubtleLight,
+    accent = WallPrimaryLight,
+    onAccent = WallOnPrimaryLight,
+    highContrastCta = Color(0xFF141612),
+    onHighContrastCta = Color(0xFFFAF9F6),
+    danger = Color(0xFFC62828)
+)
+
+val LocalWallTokens = staticCompositionLocalOf { DefaultDarkTokens }
+
+object WallTheme {
+    val tokens: WallTokens
+        @Composable get() = LocalWallTokens.current
+}
+
+private val DefaultDarkColorScheme = darkColorScheme(
     primary = WallPrimary,
     onPrimary = WallOnPrimary,
+    primaryContainer = WallAccent,
+    onPrimaryContainer = WallText,
+    secondary = WallAccent,
+    onSecondary = WallText,
+    secondaryContainer = WallSurface,
+    onSecondaryContainer = WallText,
+    tertiary = WallPrimary,
+    onTertiary = WallOnPrimary,
     background = WallBg,
     onBackground = WallText,
-    surface = WallSurface,
+    surface = WallSurfaceElevated,
     onSurface = WallText,
     surfaceVariant = WallSurface,
     onSurfaceVariant = WallTextSecondary,
     outline = WallBorder,
-    secondary = WallAccent
+    outlineVariant = WallOutlineSubtle
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF4C663B),
-    onPrimary = Color.White,
-    background = Color(0xFFFAF9F6),
-    onBackground = Color.Black,
-    surface = Color.White,
-    onSurface = Color.Black,
-    surfaceVariant = Color(0xFFE2E3D8),
-    onSurfaceVariant = Color(0xFF5C5F56),
-    outline = Color(0xFF72796D),
-    secondary = Color(0xFF54624D)
+private val DefaultLightColorScheme = lightColorScheme(
+    primary = WallPrimaryLight,
+    onPrimary = WallOnPrimaryLight,
+    primaryContainer = Color(0xFFDCE7D4),
+    onPrimaryContainer = WallTextLight,
+    secondary = WallAccentLight,
+    onSecondary = WallOnPrimaryLight,
+    secondaryContainer = WallSurfaceLight,
+    onSecondaryContainer = WallTextLight,
+    tertiary = WallPrimaryLight,
+    onTertiary = WallOnPrimaryLight,
+    background = WallBgLight,
+    onBackground = WallTextLight,
+    surface = WallSurfaceElevatedLight,
+    onSurface = WallTextLight,
+    surfaceVariant = WallSurfaceLight,
+    onSurfaceVariant = WallTextSecondaryLight,
+    outline = WallBorderLight,
+    outlineVariant = WallOutlineSubtleLight
 )
+
+private fun customSchemeFromSeed(seedColor: Int, darkTheme: Boolean): ColorScheme {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedColor, hsl)
+    val hue = hsl[0]
+    val sat = hsl[1].coerceIn(0.18f, 0.72f)
+
+    return if (darkTheme) {
+        val primary = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.74f)))
+        val onPrimary = if (primary.luminance() > 0.45f) Color(0xFF121410) else Color(0xFFF6F7F4)
+        val container = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat * 0.65f, 0.22f)))
+        DefaultDarkColorScheme.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = container,
+            onPrimaryContainer = WallText,
+            secondary = primary,
+            tertiary = primary
+        )
+    } else {
+        val primary = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.36f)))
+        val onPrimary = if (primary.luminance() > 0.45f) Color(0xFF121410) else Color(0xFFFAF9F6)
+        val container = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat * 0.55f, 0.88f)))
+        DefaultLightColorScheme.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = container,
+            onPrimaryContainer = WallTextLight,
+            secondary = primary,
+            tertiary = primary
+        )
+    }
+}
 
 @Composable
 fun WallwidgyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     monetEnabled: Boolean = true,
-    customAccentColor: Int = 0xFF4C663B.toInt(),
+    customAccentColor: Int? = null,
     content: @Composable () -> Unit
 ) {
-    val customColor = Color(customAccentColor)
-    val baseColorScheme = when {
+    val context = LocalContext.current
+
+    val rawColorScheme = when {
         monetEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        else -> getCustomColorScheme(customColor, darkTheme)
+        customAccentColor != null -> customSchemeFromSeed(customAccentColor, darkTheme)
+        else -> if (darkTheme) DefaultDarkColorScheme else DefaultLightColorScheme
     }
 
-    // Adjusting colors to be a bit lighter than the darkest system shade, forcing deep black background in dark mode
-    val colorScheme = baseColorScheme.copy(
-        background = if (darkTheme) Color(0xFF0A0A0A) else Color(0xFFFAF9F6), // Force exact background color
-        surface = baseColorScheme.surfaceVariant, // Lighter than 'surface'
-        surfaceVariant = baseColorScheme.secondaryContainer.copy(alpha = 0.5f) // Even lighter for secondary elements
-    )
-
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
-}
-
-private fun getCustomColorScheme(
-    seedColor: Color,
-    darkTheme: Boolean
-): ColorScheme {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(seedColor.toArgb(), hsv)
-    val h = hsv[0]
-    val s = hsv[1]
-    val v = hsv[2]
-
-    val fromHsv = { hue: Float, sat: Float, valVal: Float ->
-        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat.coerceIn(0f, 1f), valVal.coerceIn(0f, 1f))))
-    }
-
-    return if (darkTheme) {
-        // Dark theme dynamic colors
-        val primaryColor = seedColor
-        val secondaryColor = fromHsv(h, s * 0.5f, v * 0.8f)
-        val tertiaryColor = fromHsv((h + 60f) % 360f, s * 0.6f, v * 0.9f)
-        
-        DarkColorScheme.copy(
-            primary = primaryColor,
-            onPrimary = if (primaryColor.luminance() > 0.5f) Color.Black else Color.White,
-            secondary = secondaryColor,
-            onSecondary = Color.White,
-            tertiary = tertiaryColor,
-            onTertiary = Color.White,
-            primaryContainer = fromHsv(h, s * 0.3f, v * 0.25f),
-            onPrimaryContainer = fromHsv(h, s * 0.3f, 0.9f),
-            secondaryContainer = fromHsv(h, s * 0.2f, v * 0.2f),
-            onSecondaryContainer = fromHsv(h, s * 0.3f, 0.85f),
-            tertiaryContainer = fromHsv((h + 60f) % 360f, s * 0.3f, v * 0.25f),
-            onTertiaryContainer = fromHsv((h + 60f) % 360f, s * 0.3f, 0.9f),
-            surface = Color(0xFF141414), // Premium dark surface
-            surfaceVariant = fromHsv(h, s * 0.12f, 0.14f),
-            onSurfaceVariant = fromHsv(h, s * 0.15f, 0.85f),
-            outline = fromHsv(h, s * 0.25f, 0.45f)
+    // Lock neutral ground, cards, and borders to one crisp matte palette across every screen.
+    val colorScheme = if (darkTheme) {
+        rawColorScheme.copy(
+            background = WallBg,
+            onBackground = WallText,
+            surface = WallSurfaceElevated,
+            onSurface = WallText,
+            surfaceVariant = WallSurface,
+            onSurfaceVariant = WallTextSecondary,
+            outline = WallBorder,
+            outlineVariant = WallOutlineSubtle
         )
     } else {
-        // Light theme dynamic colors
-        val primaryColor = seedColor
-        val secondaryColor = fromHsv(h, s * 0.4f, v * 0.6f)
-        val tertiaryColor = fromHsv((h + 60f) % 360f, s * 0.5f, v * 0.7f)
-        
-        LightColorScheme.copy(
-            primary = primaryColor,
-            onPrimary = if (primaryColor.luminance() > 0.5f) Color.Black else Color.White,
-            secondary = secondaryColor,
-            onSecondary = Color.White,
-            tertiary = tertiaryColor,
-            onTertiary = Color.White,
-            primaryContainer = fromHsv(h, s * 0.15f, 0.96f),
-            onPrimaryContainer = fromHsv(h, s * 0.8f, 0.25f),
-            secondaryContainer = fromHsv(h, s * 0.1f, 0.94f),
-            onSecondaryContainer = fromHsv(h, s * 0.6f, 0.2f),
-            tertiaryContainer = fromHsv((h + 60f) % 360f, s * 0.15f, 0.96f),
-            onTertiaryContainer = fromHsv((h + 60f) % 360f, s * 0.7f, 0.25f),
-            surface = Color.White,
-            surfaceVariant = fromHsv(h, s * 0.08f, 0.92f),
-            onSurfaceVariant = fromHsv(h, s * 0.6f, 0.25f),
-            outline = fromHsv(h, s * 0.3f, 0.5f)
+        rawColorScheme.copy(
+            background = WallBgLight,
+            onBackground = WallTextLight,
+            surface = WallSurfaceElevatedLight,
+            onSurface = WallTextLight,
+            surfaceVariant = WallSurfaceLight,
+            onSurfaceVariant = WallTextSecondaryLight,
+            outline = WallBorderLight,
+            outlineVariant = WallOutlineSubtleLight
+        )
+    }
+
+    val tokens = (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
+        accent = colorScheme.primary,
+        onAccent = colorScheme.onPrimary
+    )
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = view.context as? Activity
+            if (activity != null) {
+                val window = activity.window
+                val insetsController = WindowCompat.getInsetsController(window, view)
+                insetsController.isAppearanceLightStatusBars = !darkTheme
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalWallTokens provides tokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
         )
     }
 }

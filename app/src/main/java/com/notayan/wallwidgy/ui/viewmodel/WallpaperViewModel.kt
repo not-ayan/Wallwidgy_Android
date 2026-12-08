@@ -7,7 +7,10 @@ import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.repository.FavoritesRepository
 import com.notayan.wallwidgy.search.SearchEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.io.File
@@ -112,11 +115,13 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             .filter { it.isNotBlank() }
             .distinct()
             .sortedWith(String.CASE_INSENSITIVE_ORDER)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    @OptIn(FlowPreview::class)
     val filteredWallpapers: StateFlow<List<Wallpaper>> = combine(
         _allWallpapers,
-        _searchQuery,
+        _searchQuery.debounce(120),
         _selectedCategories,
         _selectedOrientation,
         favoritesRepository.semanticSearchEnabled
@@ -178,6 +183,14 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         initSearchEngineFromPreferences()
     }
 
+    fun refreshWallpapers() {
+        fetchWallpapers(
+            defaultEnabled = defaultIndexEnabled.value,
+            custom = customIndices.value,
+            enabledCustom = enabledCustomIndices.value
+        )
+    }
+
     private fun observeIndicesAndFetch() {
         viewModelScope.launch {
             combine(
@@ -196,36 +209,36 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         viewModelScope.launch {
             _uiState.value = UiState.Loading
             try {
-                val allFetched = mutableListOf<Wallpaper>()
-                
-                // Fetch from default index if enabled
-                if (defaultEnabled) {
-                    try {
-                        val response = NetworkModule.api.getWallpapers(com.notayan.wallwidgy.network.WallpaperApi.BASE_URL + "index.json")
-                        allFetched.addAll(response.map { it.copy(baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL) })
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-                
-                // Fetch from enabled custom indices
-                for (url in custom) {
-                    if (enabledCustom.contains(url)) {
+                val sorted = withContext(Dispatchers.IO) {
+                    val allFetched = mutableListOf<Wallpaper>()
+
+                    if (defaultEnabled) {
                         try {
-                            val indexUrl = if (url.endsWith("index.json")) url else {
-                                if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
-                            }
-                            val baseUrl = indexUrl.substringBeforeLast("index.json")
-                            
-                            val response = NetworkModule.api.getWallpapers(indexUrl)
-                            allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
+                            val response = NetworkModule.api.getWallpapers(com.notayan.wallwidgy.network.WallpaperApi.BASE_URL + "index.json")
+                            allFetched.addAll(response.map { it.copy(baseUrl = com.notayan.wallwidgy.network.WallpaperApi.BASE_URL) })
                         } catch (e: Exception) {
                             e.printStackTrace()
                         }
                     }
+
+                    for (url in custom) {
+                        if (enabledCustom.contains(url)) {
+                            try {
+                                val indexUrl = if (url.endsWith("index.json")) url else {
+                                    if (url.endsWith("/")) "${url}index.json" else "$url/index.json"
+                                }
+                                val baseUrl = indexUrl.substringBeforeLast("index.json")
+                                val response = NetworkModule.api.getWallpapers(indexUrl)
+                                allFetched.addAll(response.map { it.copy(baseUrl = baseUrl) })
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }
+                    }
+
+                    allFetched.sortedByDescending { it.timestamp }
                 }
-                
-                val sorted = allFetched.sortedByDescending { it.timestamp }
+
                 _allWallpapers.value = sorted
                 _uiState.value = UiState.Success(sorted)
             } catch (e: Exception) {
@@ -507,30 +520,40 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             _updateState.value = UpdateState.Checking
             try {
                 delay(800)
-                val release = NetworkModule.api.getLatestRelease("https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest")
-                val currentVersion = com.notayan.wallwidgy.update.UpdateManager.getCurrentVersion(context)
-                val targetVersion = release.tagName
-                
-                val isNew = com.notayan.wallwidgy.update.UpdateManager.isNewerVersion(currentVersion, targetVersion)
-                if (isNew) {
-                    val apkAsset = release.assets.find { it.name.endsWith(".apk") }
-                    val downloadUrl = apkAsset?.browserDownloadUrl ?: release.assets.firstOrNull()?.browserDownloadUrl
-                    
-                    if (downloadUrl != null) {
-                        _updateState.value = UpdateState.UpdateAvailable(
-                            latestVersion = targetVersion,
-                            downloadUrl = downloadUrl,
-                            releaseNotes = release.body
-                        )
-                        if (showNotification) {
-                            com.notayan.wallwidgy.update.UpdateManager.showUpdateNotification(context, targetVersion, downloadUrl)
+                val appContext = context.applicationContext
+                val nextState = withContext(Dispatchers.IO) {
+                    val release = NetworkModule.api.getLatestRelease("https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest")
+                    val currentVersion = com.notayan.wallwidgy.update.UpdateManager.getCurrentVersion(appContext)
+                    val targetVersion = release.tagName
+
+                    val isNew = com.notayan.wallwidgy.update.UpdateManager.isNewerVersion(currentVersion, targetVersion)
+                    if (isNew) {
+                        val apkAssets = release.assets.filter { it.name.endsWith(".apk") }
+                        val primaryAbi = android.os.Build.SUPPORTED_ABIS.firstOrNull()
+                        val apkAsset = (if (!primaryAbi.isNullOrBlank()) {
+                            apkAssets.find { it.name.contains(primaryAbi, ignoreCase = true) }
+                        } else null)
+                            ?: apkAssets.find { it.name.contains("universal", ignoreCase = true) }
+                            ?: apkAssets.firstOrNull()
+                        val downloadUrl = apkAsset?.browserDownloadUrl ?: release.assets.firstOrNull()?.browserDownloadUrl
+
+                        if (downloadUrl != null) {
+                            if (showNotification) {
+                                com.notayan.wallwidgy.update.UpdateManager.showUpdateNotification(appContext, targetVersion, downloadUrl)
+                            }
+                            UpdateState.UpdateAvailable(
+                                latestVersion = targetVersion,
+                                downloadUrl = downloadUrl,
+                                releaseNotes = release.body
+                            )
+                        } else {
+                            UpdateState.Error("No APK file found in the latest release assets.")
                         }
                     } else {
-                        _updateState.value = UpdateState.Error("No APK file found in the latest release assets.")
+                        UpdateState.UpToDate
                     }
-                } else {
-                    _updateState.value = UpdateState.UpToDate
                 }
+                _updateState.value = nextState
             } catch (e: Exception) {
                 _updateState.value = UpdateState.Error(e.message ?: "Failed to check for updates")
             }

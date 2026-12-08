@@ -2,160 +2,196 @@ package com.notayan.wallwidgy.ui.screens
 
 import android.Manifest
 import android.app.WallpaperManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.widget.Toast
+import androidx.core.graphics.drawable.toBitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil.compose.AsyncImage
-import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.notayan.wallwidgy.ui.components.WallEase
+import com.notayan.wallwidgy.ui.components.WallHairlineCard
+import com.notayan.wallwidgy.ui.components.WallHairlineDivider
+import com.notayan.wallwidgy.ui.components.WallPrimaryPillButton
+import com.notayan.wallwidgy.ui.components.WallRadius
+import com.notayan.wallwidgy.ui.components.WallScreenHeader
+import com.notayan.wallwidgy.ui.components.WallSecondaryPillButton
+import com.notayan.wallwidgy.ui.components.WallSectionHeading
+import com.notayan.wallwidgy.ui.components.rememberWallLayout
+import com.notayan.wallwidgy.ui.theme.WallTheme
+import com.notayan.wallwidgy.ui.theme.tabular
+import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AutoWallpaperScreen(
     viewModel: WallpaperViewModel
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val tokens = WallTheme.tokens
+    val layout = rememberWallLayout()
 
-    // Rotation Settings from ViewModel
     val enabled by viewModel.rotationEnabled.collectAsState()
     val mode by viewModel.rotationMode.collectAsState()
     val rotationVal by viewModel.rotationValue.collectAsState()
     val duration by viewModel.rotationDuration.collectAsState()
     val target by viewModel.rotationTarget.collectAsState()
     val lastTime by viewModel.rotationLastTime.collectAsState()
-
     val categories by viewModel.availableCategories.collectAsState()
 
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
 
-    // Permission state
     var hasStoragePermission by remember {
-        mutableStateOf(false)
-    }
-
-    fun checkStoragePermission() {
-        hasStoragePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            android.os.Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                checkStoragePermission()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED
+        )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        hasStoragePermission = isGranted
-        if (isGranted) {
-            Toast.makeText(context, "Permission granted. Loading previews...", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Permission denied. Using fallback previews.", Toast.LENGTH_SHORT).show()
-        }
+    ) { granted ->
+        hasStoragePermission = granted
     }
 
-    // Wallpaper Drawables
-    var homeWallpaperDrawable by remember { mutableStateOf<Drawable?>(null) }
-    var lockWallpaperDrawable by remember { mutableStateOf<Drawable?>(null) }
-    var isWpLoading by remember { mutableStateOf(false) }
+    var homeWallpaperBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var lockWallpaperBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isWpLoading by remember { mutableStateOf(true) }
 
     LaunchedEffect(hasStoragePermission) {
-        if (hasStoragePermission) {
-            isWpLoading = true
-            withContext(Dispatchers.IO) {
-                try {
-                    val wm = WallpaperManager.getInstance(context)
-                    val home = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
-                    } else {
-                        wm.drawable
-                    }
-                    val lock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        wm.getFastDrawable(WallpaperManager.FLAG_LOCK) ?: home
-                    } else {
-                        home
-                    }
-                    withContext(Dispatchers.Main) {
-                        homeWallpaperDrawable = home
-                        lockWallpaperDrawable = lock
-                        isWpLoading = false
-                    }
-                } catch (e: SecurityException) {
-                    withContext(Dispatchers.Main) {
-                        isWpLoading = false
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        isWpLoading = false
-                    }
+        isWpLoading = true
+        val (homeBmp, lockBmp) = withContext(Dispatchers.IO) {
+            try {
+                val wm = WallpaperManager.getInstance(context)
+                val homeDrawable = wm.getDrawable(WallpaperManager.FLAG_SYSTEM)
+                val lockDrawable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    wm.getFastDrawable(WallpaperManager.FLAG_LOCK) ?: homeDrawable
+                } else {
+                    homeDrawable
                 }
+                val homeScaled = drawableToPreviewImageBitmap(homeDrawable)
+                val lockScaled = if (lockDrawable === homeDrawable) {
+                    homeScaled
+                } else {
+                    drawableToPreviewImageBitmap(lockDrawable) ?: homeScaled
+                }
+                homeScaled to lockScaled
+            } catch (_: Exception) {
+                null to null
             }
         }
+        homeWallpaperBitmap = homeBmp
+        lockWallpaperBitmap = lockBmp
+        isWpLoading = false
     }
 
-    // Scroll state
-    val scrollState = rememberScrollState()
+    val durationPreset = remember(duration) {
+        when (duration) {
+            12 -> "12h"
+            24 -> "24h"
+            48 -> "48h"
+            else -> "custom"
+        }
+    }
+    var customHoursText by remember(duration) {
+        mutableStateOf(if (duration !in listOf(12, 24, 48)) duration.toString() else "6")
+    }
 
-    // Color Palette Selection Options
     val colorOptions = remember {
         listOf(
             "red" to Color(0xFFE53935),
@@ -172,478 +208,186 @@ fun AutoWallpaperScreen(
         )
     }
 
-    // Duration State
-    val durationPreset = remember(duration) {
-        when (duration) {
-            12 -> "12h"
-            24 -> "24h"
-            48 -> "48h"
-            else -> "custom"
+    val homeSelected = target == "home" || target == "both"
+    val lockSelected = target == "lock" || target == "both"
+
+    val toggleHomeTarget: () -> Unit = {
+        val newTarget = when (target) {
+            "both" -> "lock"
+            "home" -> "both"
+            "lock" -> "both"
+            else -> "home"
         }
-    }
-    var customHoursText by remember(duration) {
-        mutableStateOf(
-            if (duration != 12 && duration != 24 && duration != 48) duration.toString() else "6"
-        )
+        viewModel.setRotationTarget(newTarget)
     }
 
-    val activeAccentColor = MaterialTheme.colorScheme.primary
-    val isSystemDark = isSystemInDarkTheme()
-    val bgColor = MaterialTheme.colorScheme.background
-    val cardBgColor = MaterialTheme.colorScheme.surfaceVariant
-    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val textColor = MaterialTheme.colorScheme.onBackground
-    val secTextColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-
-    Scaffold(
-        containerColor = bgColor,
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Auto Rotate",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                        fontWeight = FontWeight.ExtraLight,
-                        color = textColor,
-                        letterSpacing = 2.sp
-                    )
-
-                    // Enable/Disable Switch on top right
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { viewModel.setRotationEnabled(context, it) },
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = activeAccentColor,
-                            checkedTrackColor = activeAccentColor.copy(alpha = 0.4f)
-                        )
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(borderColor)
-                )
-            }
+    val toggleLockTarget: () -> Unit = {
+        val newTarget = when (target) {
+            "both" -> "home"
+            "lock" -> "both"
+            "home" -> "both"
+            else -> "lock"
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+        viewModel.setRotationTarget(newTarget)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        WallScreenHeader(
+            title = "Auto rotate",
+            subtitle = if (enabled) "Every ${duration}h on ${target.replaceFirstChar { it.uppercase() }}" else "Automatic updates off",
+            horizontalPadding = layout.horizontalPadding
         ) {
-            // Live Previews Container (above all)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "TARGET SCREENS",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 1.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = secTextColor
+            Switch(
+                checked = enabled,
+                onCheckedChange = { viewModel.setRotationEnabled(context, it) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = tokens.onAccent,
+                    checkedTrackColor = tokens.accent,
+                    uncheckedThumbColor = tokens.textSecondary,
+                    uncheckedTrackColor = tokens.control,
+                    uncheckedBorderColor = tokens.borderStrong
                 )
+            )
+        }
 
-                if (!hasStoragePermission) {
-                    Surface(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                try {
-                                    val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                                        data = android.net.Uri.parse("package:${context.packageName}")
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                                    context.startActivity(intent)
-                                }
-                            } else {
-                                permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = cardBgColor,
-                        border = BorderStroke(1.dp, borderColor),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = activeAccentColor
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Tap to show current wallpaper previews",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = textColor
-                                )
-                                Text(
-                                    "Requires storage access permission.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = secTextColor
-                                )
-                            }
-                        }
-                    }
-                }
-
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            if (layout.isWide) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        .widthIn(max = 1080.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = layout.horizontalPadding, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Home Screen Preview
-                    val homeSelected = target == "home" || target == "both"
+                    // Left pane: Target device previews + status
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val newTarget = when (target) {
-                                    "both" -> "lock"
-                                    "home" -> "both" // Toggle off but wait, if home selected and we toggle, target becomes empty? Users must select at least one.
-                                    "lock" -> "both"
-                                    else -> "home"
-                                }
-                                viewModel.setRotationTarget(newTarget)
+                            .weight(0.44f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (!hasStoragePermission) {
+                            PermissionPromptCard(
+                                onGrant = { permissionLauncher.launch(requiredPermission) }
+                            )
+                        }
+                        TargetScreensCard(
+                            homeWallpaper = homeWallpaperBitmap,
+                            lockWallpaper = lockWallpaperBitmap,
+                            homeSelected = homeSelected,
+                            lockSelected = lockSelected,
+                            isLoading = isWpLoading,
+                            onToggleHome = toggleHomeTarget,
+                            onToggleLock = toggleLockTarget
+                        )
+                        if (enabled) {
+                            RotationStatusCard(lastTime = lastTime, duration = duration)
+                        }
+                    }
+
+                    // Right pane: Source, interval, and Rotate Now
+                    Column(
+                        modifier = Modifier
+                            .weight(0.56f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        RotationSourceSection(
+                            mode = mode,
+                            rotationVal = rotationVal,
+                            categories = categories,
+                            colorOptions = colorOptions,
+                            onSelectMode = { newMode, defaultVal ->
+                                viewModel.setRotationMode(newMode)
+                                viewModel.setRotationValue(defaultVal)
                             },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PhoneMockup(
-                            isLockscreen = false,
-                            wallpaper = homeWallpaperDrawable,
-                            selected = homeSelected,
-                            accentColor = activeAccentColor,
-                            isLoading = isWpLoading
+                            onSelectValue = viewModel::setRotationValue
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (homeSelected) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-                                contentDescription = null,
-                                tint = if (homeSelected) activeAccentColor else secTextColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                "Home Screen",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (homeSelected) textColor else secTextColor
-                            )
-                        }
-                    }
 
-                    // Lock Screen Preview
-                    val lockSelected = target == "lock" || target == "both"
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val newTarget = when (target) {
-                                    "both" -> "home"
-                                    "lock" -> "both"
-                                    "home" -> "both"
-                                    else -> "lock"
+                        IntervalSection(
+                            duration = duration,
+                            durationPreset = durationPreset,
+                            customHoursText = customHoursText,
+                            onCustomHoursChange = { text ->
+                                val cleanText = text.filter { it.isDigit() }
+                                customHoursText = cleanText
+                                val hoursVal = cleanText.toIntOrNull()
+                                if (hoursVal != null && hoursVal > 0) {
+                                    viewModel.setRotationDuration(context, hoursVal)
                                 }
-                                viewModel.setRotationTarget(newTarget)
                             },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PhoneMockup(
-                            isLockscreen = true,
-                            wallpaper = lockWallpaperDrawable,
-                            selected = lockSelected,
-                            accentColor = activeAccentColor,
-                            isLoading = isWpLoading
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (lockSelected) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-                                contentDescription = null,
-                                tint = if (lockSelected) activeAccentColor else secTextColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                "Lock Screen",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (lockSelected) textColor else secTextColor
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Selection Source Options
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "ROTATION SOURCE",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 1.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = secTextColor
-                )
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SourceCard(
-                        title = "Random",
-                        description = "Switch completely random wallpapers",
-                        selected = mode == "random",
-                        icon = Icons.Default.Casino,
-                        accentColor = activeAccentColor,
-                        modifier = Modifier.fillMaxWidth(0.47f),
-                        onClick = {
-                            viewModel.setRotationMode("random")
-                            viewModel.setRotationValue("")
-                        }
-                    )
-
-                    SourceCard(
-                        title = "Favorites",
-                        description = "Only rotate from favorited items",
-                        selected = mode == "favorites",
-                        icon = Icons.Default.Favorite,
-                        accentColor = activeAccentColor,
-                        modifier = Modifier.fillMaxWidth(0.47f),
-                        onClick = {
-                            viewModel.setRotationMode("favorites")
-                            viewModel.setRotationValue("")
-                        }
-                    )
-
-                    SourceCard(
-                        title = "Category",
-                        description = "Select a specific style category",
-                        selected = mode == "category",
-                        icon = Icons.Default.Category,
-                        accentColor = activeAccentColor,
-                        modifier = Modifier.fillMaxWidth(0.47f),
-                        onClick = {
-                            viewModel.setRotationMode("category")
-                            val defaultCategory = categories.firstOrNull() ?: ""
-                            viewModel.setRotationValue(defaultCategory)
-                        }
-                    )
-
-                    SourceCard(
-                        title = "Color",
-                        description = "Limit rotating wallpapers by color",
-                        selected = mode == "color",
-                        icon = Icons.Default.Palette,
-                        accentColor = activeAccentColor,
-                        modifier = Modifier.fillMaxWidth(0.47f),
-                        onClick = {
-                            viewModel.setRotationMode("color")
-                            viewModel.setRotationValue("blue")
-                        }
-                    )
-                }
-
-                // Category Selection Panel
-                AnimatedVisibility(
-                    visible = mode == "category",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                    ) {
-                        Text(
-                            text = "Select Category",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                            color = textColor,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            onSelectPresetHours = { hrs ->
+                                viewModel.setRotationDuration(context, hrs)
+                            },
+                            onDoneIme = { focusManager.clearFocus() }
                         )
 
-                        var expanded by remember { mutableStateOf(false) }
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            ExposedDropdownMenuBox(
-                                expanded = expanded,
-                                onExpandedChange = { expanded = !expanded }
-                            ) {
-                                OutlinedTextField(
-                                    value = rotationVal.removePrefix("#").uppercase(Locale.ROOT),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = cardBgColor,
-                                        unfocusedContainerColor = cardBgColor,
-                                        focusedTextColor = textColor,
-                                        unfocusedTextColor = textColor
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-
-                                ExposedDropdownMenu(
-                                    expanded = expanded,
-                                    onDismissRequest = { expanded = false },
-                                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                                ) {
-                                    categories.forEach { cat ->
-                                        val displayCat = cat.removePrefix("#").trim()
-                                        DropdownMenuItem(
-                                            text = { Text(displayCat.uppercase(Locale.ROOT)) },
-                                            onClick = {
-                                                viewModel.setRotationValue(cat)
-                                                expanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Color Selection Panel
-                AnimatedVisibility(
-                    visible = mode == "color",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Select Color",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                            color = textColor
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            colorOptions.forEach { (name, color) ->
-                                val isColorSelected = rotationVal.lowercase(Locale.ROOT) == name.lowercase(Locale.ROOT)
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (isColorSelected) 3.dp else 1.dp,
-                                            color = if (isColorSelected) activeAccentColor else Color.White.copy(alpha = 0.2f),
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            viewModel.setRotationValue(name)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isColorSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = if (color == Color.White) Color.Black else Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Duration Interval Selection
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "TIME DURATION",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 1.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = secTextColor
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    listOf("12h" to 12, "24h" to 24, "48h" to 48, "custom" to 0).forEach { (label, hrs) ->
-                        val isPresetSelected = (label == "custom" && durationPreset == "custom") ||
-                                (label != "custom" && durationPreset != "custom" && duration == hrs)
-
-                        Surface(
+                        WallPrimaryPillButton(
+                            text = "Rotate now",
+                            icon = Icons.Outlined.Refresh,
+                            enabled = enabled,
                             onClick = {
-                                if (label != "custom") {
-                                    viewModel.setRotationDuration(context, hrs)
-                                } else {
-                                    val customHrs = customHoursText.toIntOrNull() ?: 6
-                                    viewModel.setRotationDuration(context, customHrs)
-                                }
+                                viewModel.rotateNow(context)
+                                Toast.makeText(context, "Queued wallpaper update", Toast.LENGTH_SHORT).show()
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isPresetSelected) activeAccentColor.copy(alpha = 0.15f) else cardBgColor,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isPresetSelected) activeAccentColor else borderColor
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (label == "custom") "Custom" else label.uppercase(Locale.ROOT),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isPresetSelected) activeAccentColor else textColor
-                                )
-                            }
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
-
-                // Custom hours text field
-                AnimatedVisibility(
-                    visible = durationPreset == "custom",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = layout.horizontalPadding,
+                            end = layout.horizontalPadding,
+                            top = 8.dp,
+                            bottom = 24.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    OutlinedTextField(
-                        value = customHoursText,
-                        onValueChange = { text ->
+                    if (!hasStoragePermission) {
+                        PermissionPromptCard(
+                            onGrant = { permissionLauncher.launch(requiredPermission) }
+                        )
+                    }
+
+                    TargetScreensCard(
+                        homeWallpaper = homeWallpaperBitmap,
+                        lockWallpaper = lockWallpaperBitmap,
+                        homeSelected = homeSelected,
+                        lockSelected = lockSelected,
+                        isLoading = isWpLoading,
+                        onToggleHome = toggleHomeTarget,
+                        onToggleLock = toggleLockTarget
+                    )
+
+                    RotationSourceSection(
+                        mode = mode,
+                        rotationVal = rotationVal,
+                        categories = categories,
+                        colorOptions = colorOptions,
+                        onSelectMode = { newMode, defaultVal ->
+                            viewModel.setRotationMode(newMode)
+                            viewModel.setRotationValue(defaultVal)
+                        },
+                        onSelectValue = viewModel::setRotationValue
+                    )
+
+                    IntervalSection(
+                        duration = duration,
+                        durationPreset = durationPreset,
+                        customHoursText = customHoursText,
+                        onCustomHoursChange = { text ->
                             val cleanText = text.filter { it.isDigit() }
                             customHoursText = cleanText
                             val hoursVal = cleanText.toIntOrNull()
@@ -651,126 +395,25 @@ fun AutoWallpaperScreen(
                                 viewModel.setRotationDuration(context, hoursVal)
                             }
                         },
-                        label = { Text("Hours Interval") },
-                        placeholder = { Text("e.g. 6") },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = { focusManager.clearFocus() }
-                        ),
-                        suffix = { Text("hours") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = cardBgColor,
-                            unfocusedContainerColor = cardBgColor,
-                            focusedTextColor = textColor,
-                            unfocusedTextColor = textColor
-                        )
+                        onSelectPresetHours = { hrs ->
+                            viewModel.setRotationDuration(context, hrs)
+                        },
+                        onDoneIme = { focusManager.clearFocus() }
                     )
-                }
-            }
 
-            // Sync Stats / Info
-            if (enabled) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = cardBgColor,
-                    border = BorderStroke(1.dp, borderColor),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "Last rotated:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = secTextColor
-                            )
-                            Text(
-                                text = if (lastTime == 0L) "Never" else {
-                                    val diff = System.currentTimeMillis() - lastTime
-                                    val diffMins = diff / (60 * 1000)
-                                    val diffHours = diffMins / 60
-                                    when {
-                                        diffMins < 1 -> "Just now"
-                                        diffHours < 1 -> "$diffMins minutes ago"
-                                        else -> "$diffHours hours ago"
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = textColor
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "Next rotation in:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = secTextColor
-                            )
-                            Text(
-                                text = if (lastTime == 0L) "Pending first run" else {
-                                    val elapsed = System.currentTimeMillis() - lastTime
-                                    val limit = duration.toLong() * 60 * 60 * 1000
-                                    val remaining = limit - elapsed
-                                    if (remaining <= 0) "Any moment" else {
-                                        val remHours = remaining / (60 * 60 * 1000)
-                                        val remMins = (remaining % (60 * 60 * 1000)) / (60 * 1000)
-                                        if (remHours > 0) "$remHours hours $remMins mins" else "$remMins minutes"
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = textColor
-                            )
-                        }
+                    if (enabled) {
+                        RotationStatusCard(lastTime = lastTime, duration = duration)
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Action: Rotate Now
-            Button(
-                onClick = {
-                    viewModel.rotateNow(context)
-                    Toast.makeText(context, "Queued background wallpaper update...", Toast.LENGTH_SHORT).show()
-                },
-                enabled = enabled,
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = activeAccentColor,
-                    disabledContainerColor = cardBgColor
-                ),
-                contentPadding = PaddingValues(vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        tint = if (enabled) Color.White else secTextColor
-                    )
-                    Text(
-                        "Rotate Now",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = if (enabled) Color.White else secTextColor
+                    WallPrimaryPillButton(
+                        text = "Rotate now",
+                        icon = Icons.Outlined.Refresh,
+                        enabled = enabled,
+                        onClick = {
+                            viewModel.rotateNow(context)
+                            Toast.makeText(context, "Queued wallpaper update", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -779,81 +422,486 @@ fun AutoWallpaperScreen(
 }
 
 @Composable
+private fun PermissionPromptCard(onGrant: () -> Unit) {
+    val tokens = WallTheme.tokens
+    WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Text(
+                    text = "Live screen preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tokens.textPrimary
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Allow media permission to preview your active wallpaper.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+            WallSecondaryPillButton(
+                text = "Allow",
+                onClick = onGrant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TargetScreensCard(
+    homeWallpaper: ImageBitmap?,
+    lockWallpaper: ImageBitmap?,
+    homeSelected: Boolean,
+    lockSelected: Boolean,
+    isLoading: Boolean,
+    onToggleHome: () -> Unit,
+    onToggleLock: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Target screens")
+        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ScreenTargetPreviewItem(
+                    label = "Home screen",
+                    wallpaper = homeWallpaper,
+                    selected = homeSelected,
+                    isLoading = isLoading,
+                    onClick = onToggleHome,
+                    modifier = Modifier.weight(1f)
+                )
+                ScreenTargetPreviewItem(
+                    label = "Lock screen",
+                    wallpaper = lockWallpaper,
+                    selected = lockSelected,
+                    isLoading = isLoading,
+                    onClick = onToggleLock,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenTargetPreviewItem(
+    label: String,
+    wallpaper: ImageBitmap?,
+    selected: Boolean,
+    isLoading: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = WallTheme.tokens
+    Column(
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        PhoneMockup(
+            wallpaper = wallpaper,
+            selected = selected,
+            accentColor = tokens.accent,
+            isLoading = isLoading
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = if (selected) Icons.Default.CheckCircle else Icons.Outlined.Circle,
+                contentDescription = null,
+                tint = if (selected) tokens.accent else tokens.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (selected) tokens.textPrimary else tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun RotationSourceSection(
+    mode: String,
+    rotationVal: String,
+    categories: List<String>,
+    colorOptions: List<Pair<String, Color>>,
+    onSelectMode: (String, String) -> Unit,
+    onSelectValue: (String) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Rotation source")
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SourceCard(
+                title = "Random",
+                description = "Pick across all wallpapers",
+                selected = mode == "random",
+                icon = Icons.Outlined.Casino,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectMode("random", "") }
+            )
+            SourceCard(
+                title = "Favorites",
+                description = "Only saved wallpapers",
+                selected = mode == "favorites",
+                icon = Icons.Outlined.FavoriteBorder,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectMode("favorites", "") }
+            )
+            SourceCard(
+                title = "Category",
+                description = "Match a chosen category",
+                selected = mode == "category",
+                icon = Icons.Outlined.Category,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectMode("category", categories.firstOrNull() ?: "") }
+            )
+            SourceCard(
+                title = "Color",
+                description = "Filter by primary tone",
+                selected = mode == "color",
+                icon = Icons.Outlined.Palette,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelectMode("color", "blue") }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = mode == "category",
+            enter = fadeIn(tween(180, easing = WallEase)) + expandVertically(tween(200, easing = WallEase)),
+            exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
+        ) {
+            WallHairlineCard(contentPadding = PaddingValues(14.dp)) {
+                Text(
+                    text = "Selected category",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                var expanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    val displayCurrent = rotationVal.removePrefix("#").trim().replaceFirstChar {
+                        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                    }.ifEmpty { "Select category" }
+
+                    OutlinedTextField(
+                        value = displayCurrent,
+                        onValueChange = {},
+                        readOnly = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        shape = RoundedCornerShape(WallRadius.control),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = tokens.control,
+                            unfocusedContainerColor = tokens.control,
+                            focusedTextColor = tokens.textPrimary,
+                            unfocusedTextColor = tokens.textPrimary,
+                            focusedBorderColor = tokens.accent,
+                            unfocusedBorderColor = tokens.border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor()
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
+                        modifier = Modifier.background(tokens.card)
+                    ) {
+                        categories.forEach { cat ->
+                            val displayCat = cat.removePrefix("#").trim().replaceFirstChar {
+                                if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                            }
+                            DropdownMenuItem(
+                                text = { Text(displayCat, color = tokens.textPrimary) },
+                                onClick = {
+                                    onSelectValue(cat)
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = mode == "color",
+            enter = fadeIn(tween(180, easing = WallEase)) + expandVertically(tween(200, easing = WallEase)),
+            exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
+        ) {
+            WallHairlineCard(contentPadding = PaddingValues(14.dp)) {
+                Text(
+                    text = "Primary tone",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    colorOptions.forEach { (name, color) ->
+                        val isColorSelected = rotationVal.equals(name, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(
+                                    width = if (isColorSelected) 2.5.dp else 1.dp,
+                                    color = if (isColorSelected) tokens.accent else tokens.borderStrong,
+                                    shape = CircleShape
+                                )
+                                .clickable { onSelectValue(name) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isColorSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = if (color == Color.White || color == Color(0xFFFFEB3B)) Color.Black else Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntervalSection(
+    duration: Int,
+    durationPreset: String,
+    customHoursText: String,
+    onCustomHoursChange: (String) -> Unit,
+    onSelectPresetHours: (Int) -> Unit,
+    onDoneIme: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Rotation interval")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("12h" to 12, "24h" to 24, "48h" to 48, "Custom" to 0).forEach { (label, hrs) ->
+                val isSelected = (label == "Custom" && durationPreset == "custom") ||
+                    (label != "Custom" && durationPreset != "custom" && duration == hrs)
+
+                Surface(
+                    onClick = {
+                        if (label != "Custom") {
+                            onSelectPresetHours(hrs)
+                        } else {
+                            onSelectPresetHours(customHoursText.toIntOrNull() ?: 6)
+                        }
+                    },
+                    shape = RoundedCornerShape(WallRadius.control),
+                    color = if (isSelected) tokens.accent else tokens.card,
+                    border = BorderStroke(1.dp, if (isSelected) tokens.accent else tokens.border),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 44.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.tabular.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) tokens.onAccent else tokens.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = durationPreset == "custom",
+            enter = fadeIn(tween(180, easing = WallEase)) + expandVertically(tween(200, easing = WallEase)),
+            exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
+        ) {
+            OutlinedTextField(
+                value = customHoursText,
+                onValueChange = onCustomHoursChange,
+                label = { Text("Hours interval") },
+                placeholder = { Text("6") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { onDoneIme() }),
+                suffix = { Text("hours") },
+                shape = RoundedCornerShape(WallRadius.control),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = tokens.card,
+                    unfocusedContainerColor = tokens.card,
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary,
+                    focusedBorderColor = tokens.accent,
+                    unfocusedBorderColor = tokens.border
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun RotationStatusCard(lastTime: Long, duration: Int) {
+    val tokens = WallTheme.tokens
+    WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Last rotated",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+                Text(
+                    text = if (lastTime == 0L) "Never" else {
+                        val diff = System.currentTimeMillis() - lastTime
+                        val diffMins = diff / (60 * 1000)
+                        val diffHours = diffMins / 60
+                        when {
+                            diffMins < 1 -> "Just now"
+                            diffHours < 1 -> "${diffMins}m ago"
+                            else -> "${diffHours}h ago"
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.tabular.copy(fontWeight = FontWeight.Medium),
+                    color = tokens.textPrimary
+                )
+            }
+
+            WallHairlineDivider()
+
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Next rotation",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+                Text(
+                    text = if (lastTime == 0L) "Pending first run" else {
+                        val elapsed = System.currentTimeMillis() - lastTime
+                        val limit = duration.toLong() * 60 * 60 * 1000
+                        val remaining = limit - elapsed
+                        if (remaining <= 0) "Any moment" else {
+                            val remHours = remaining / (60 * 60 * 1000)
+                            val remMins = (remaining % (60 * 60 * 1000)) / (60 * 1000)
+                            if (remHours > 0) "${remHours}h ${remMins}m" else "${remMins}m"
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.tabular.copy(fontWeight = FontWeight.Medium),
+                    color = tokens.textPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun PhoneMockup(
-    isLockscreen: Boolean,
-    wallpaper: Drawable?,
+    wallpaper: ImageBitmap?,
     selected: Boolean,
     accentColor: Color,
     isLoading: Boolean
 ) {
-    val frameBorderColor = if (selected) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val frameBgColor = MaterialTheme.colorScheme.surface
-
+    val tokens = WallTheme.tokens
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = frameBgColor,
+        shape = RoundedCornerShape(WallRadius.card),
+        color = tokens.control,
         border = BorderStroke(
-            width = if (selected) 3.dp else 1.5.dp,
-            color = frameBorderColor
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) accentColor else tokens.border
         ),
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.56f)
-            .shadow(
-                elevation = if (selected) 8.dp else 2.dp,
-                shape = RoundedCornerShape(28.dp),
-                ambientColor = if (selected) accentColor else Color.Black,
-                spotColor = if (selected) accentColor else Color.Black
-            )
+            .aspectRatio(0.58f)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Background Wallpaper Image
             if (wallpaper != null) {
-                // Use a custom drawing method to scale and center-crop the drawable perfectly
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val width = size.width
-                    val height = size.height
-                    val drawableWidth = wallpaper.intrinsicWidth.toFloat()
-                    val drawableHeight = wallpaper.intrinsicHeight.toFloat()
-
-                    if (drawableWidth > 0 && drawableHeight > 0) {
-                        val scale = maxOf(width / drawableWidth, height / drawableHeight)
-                        val newWidth = drawableWidth * scale
-                        val newHeight = drawableHeight * scale
-                        val left = (width - newWidth) / 2
-                        val top = (height - newHeight) / 2
-
-                        drawContext.canvas.save()
-                        drawContext.canvas.translate(left, top)
-                        wallpaper.setBounds(0, 0, newWidth.toInt(), newHeight.toInt())
-                        wallpaper.draw(drawContext.canvas.nativeCanvas)
-                        drawContext.canvas.restore()
-                    } else {
-                        wallpaper.setBounds(0, 0, width.toInt(), height.toInt())
-                        wallpaper.draw(drawContext.canvas.nativeCanvas)
-                    }
-                }
+                Image(
+                    bitmap = wallpaper,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
-                // Fallback gradient background if permission is not granted or drawable is null
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color(0xFF2C3E50),
-                                    Color(0xFF000000)
-                                )
-                            )
-                        )
-                )
+                        .background(tokens.control),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Wallpaper,
+                        contentDescription = null,
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
 
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(24.dp),
+                        .size(22.dp),
                     color = accentColor,
                     strokeWidth = 2.dp
                 )
@@ -862,34 +910,46 @@ fun PhoneMockup(
     }
 }
 
+private fun drawableToPreviewImageBitmap(drawable: Drawable?, maxSidePx: Int = 420): ImageBitmap? {
+    if (drawable == null) return null
+    val intrinsicW = drawable.intrinsicWidth.takeIf { it > 0 } ?: maxSidePx
+    val intrinsicH = drawable.intrinsicHeight.takeIf { it > 0 } ?: maxSidePx
+    val scale = minOf(1f, maxSidePx.toFloat() / maxOf(intrinsicW, intrinsicH).toFloat())
+    val targetW = (intrinsicW * scale).toInt().coerceAtLeast(1)
+    val targetH = (intrinsicH * scale).toInt().coerceAtLeast(1)
+    return drawable.toBitmap(width = targetW, height = targetH, config = Bitmap.Config.RGB_565).asImageBitmap()
+}
+
 @Composable
 fun SourceCard(
     title: String,
     description: String,
     selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accentColor: Color,
+    icon: ImageVector,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val isSystemDark = isSystemInDarkTheme()
+    val tokens = WallTheme.tokens
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.95f else 1f, label = "scale")
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = WallEase),
+        label = "source_scale"
+    )
 
-    val cardBg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
-    val cardBorder = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val titleColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
-    val descColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+    val cardBg = if (selected) tokens.accent.copy(alpha = 0.12f) else tokens.card
+    val cardBorder = if (selected) tokens.accent else tokens.border
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(WallRadius.card),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
         interactionSource = interactionSource,
+        shadowElevation = 0.dp,
         modifier = modifier
-            .height(115.dp)
+            .defaultMinSize(minHeight = 112.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -897,22 +957,22 @@ fun SourceCard(
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .background(
-                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
-                        CircleShape
+                        color = if (selected) tokens.accent.copy(alpha = 0.18f) else tokens.control,
+                        shape = RoundedCornerShape(WallRadius.control)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) accentColor else titleColor,
+                    tint = if (selected) tokens.accent else tokens.textSecondary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -920,14 +980,16 @@ fun SourceCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = titleColor
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (selected) tokens.accent else tokens.textPrimary,
+                    maxLines = 1
                 )
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = descColor,
-                    maxLines = 2
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = tokens.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
