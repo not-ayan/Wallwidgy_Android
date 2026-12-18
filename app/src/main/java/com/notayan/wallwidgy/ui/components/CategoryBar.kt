@@ -3,7 +3,6 @@ package com.notayan.wallwidgy.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +27,10 @@ import com.notayan.wallwidgy.ui.theme.WallTheme
 import java.util.Locale
 
 private val PillShape = RoundedCornerShape(WallRadius.pill)
+private val HeroPillBg = Color(0x6E000000)
+private val HeroPillBorder = Color(0x2EFFFFFF)
+private val HeroPillSelectedBg = Color(0xFFF6F6F4)
+private val HeroPillSelectedFg = Color(0xFF10120E)
 
 @Composable
 fun CategoryBar(
@@ -35,6 +39,7 @@ fun CategoryBar(
     onCategoryClick: (String) -> Unit,
     onAllClick: () -> Unit,
     horizontalPadding: Dp = 16.dp,
+    overHero: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LazyRow(
@@ -47,6 +52,7 @@ fun CategoryBar(
             CategoryPill(
                 label = "All",
                 selected = selectedCategories.isEmpty(),
+                overHero = overHero,
                 onClick = onAllClick
             )
         }
@@ -67,6 +73,7 @@ fun CategoryBar(
             CategoryPill(
                 label = label,
                 selected = isSelected,
+                overHero = overHero,
                 onClick = { onCategoryClick(category) }
             )
         }
@@ -77,18 +84,37 @@ fun CategoryBar(
 private fun CategoryPill(
     label: String,
     selected: Boolean,
+    overHero: Boolean,
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
+    val bgColor = when {
+        overHero && selected -> HeroPillSelectedBg
+        overHero -> HeroPillBg
+        selected -> tokens.accent
+        else -> tokens.card
+    }
+    val borderColor = when {
+        overHero && selected -> HeroPillSelectedBg
+        overHero -> HeroPillBorder
+        selected -> tokens.accent
+        else -> tokens.border
+    }
+    val textColor = when {
+        overHero && selected -> HeroPillSelectedFg
+        overHero -> Color.White
+        selected -> tokens.onAccent
+        else -> tokens.textSecondary
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .defaultMinSize(minHeight = 34.dp)
             .clip(PillShape)
-            .background(if (selected) tokens.accent else tokens.card)
-            .border(1.dp, if (selected) tokens.accent else tokens.border, PillShape)
+            .background(bgColor)
+            .border(1.dp, borderColor, PillShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = null,
                 indication = null,
                 onClick = onClick
             )
@@ -99,7 +125,7 @@ private fun CategoryPill(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (selected) tokens.onAccent else tokens.textSecondary,
+            color = textColor,
             maxLines = 1
         )
     }

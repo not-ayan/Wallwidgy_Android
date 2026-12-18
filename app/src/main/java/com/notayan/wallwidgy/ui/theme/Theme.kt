@@ -12,7 +12,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -32,7 +33,6 @@ data class WallTokens(
     val textSecondary: Color,
     val border: Color,
     val borderStrong: Color,
-    val gridLine: Color,
     val accent: Color,
     val onAccent: Color,
     val highContrastCta: Color,
@@ -49,7 +49,6 @@ private val DefaultDarkTokens = WallTokens(
     textSecondary = WallTextSecondary,
     border = WallBorder,
     borderStrong = Color(0x26FFFFFF),
-    gridLine = WallOutlineSubtle,
     accent = WallPrimary,
     onAccent = WallOnPrimary,
     highContrastCta = Color(0xFFF3F4EE),
@@ -66,7 +65,6 @@ private val DefaultLightTokens = WallTokens(
     textSecondary = WallTextSecondaryLight,
     border = WallBorderLight,
     borderStrong = Color(0x24000000),
-    gridLine = WallOutlineSubtleLight,
     accent = WallPrimaryLight,
     onAccent = WallOnPrimaryLight,
     highContrastCta = Color(0xFF141612),
@@ -165,47 +163,53 @@ fun WallwidgyTheme(
 ) {
     val context = LocalContext.current
 
-    val rawColorScheme = when {
-        monetEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val rawColorScheme = remember(darkTheme, monetEnabled, customAccentColor, context) {
+        when {
+            monetEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            customAccentColor != null -> customSchemeFromSeed(customAccentColor, darkTheme)
+            else -> if (darkTheme) DefaultDarkColorScheme else DefaultLightColorScheme
         }
-        customAccentColor != null -> customSchemeFromSeed(customAccentColor, darkTheme)
-        else -> if (darkTheme) DefaultDarkColorScheme else DefaultLightColorScheme
     }
 
     // Lock neutral ground, cards, and borders to one crisp matte palette across every screen.
-    val colorScheme = if (darkTheme) {
-        rawColorScheme.copy(
-            background = WallBg,
-            onBackground = WallText,
-            surface = WallSurfaceElevated,
-            onSurface = WallText,
-            surfaceVariant = WallSurface,
-            onSurfaceVariant = WallTextSecondary,
-            outline = WallBorder,
-            outlineVariant = WallOutlineSubtle
-        )
-    } else {
-        rawColorScheme.copy(
-            background = WallBgLight,
-            onBackground = WallTextLight,
-            surface = WallSurfaceElevatedLight,
-            onSurface = WallTextLight,
-            surfaceVariant = WallSurfaceLight,
-            onSurfaceVariant = WallTextSecondaryLight,
-            outline = WallBorderLight,
-            outlineVariant = WallOutlineSubtleLight
+    val colorScheme = remember(rawColorScheme, darkTheme) {
+        if (darkTheme) {
+            rawColorScheme.copy(
+                background = WallBg,
+                onBackground = WallText,
+                surface = WallSurfaceElevated,
+                onSurface = WallText,
+                surfaceVariant = WallSurface,
+                onSurfaceVariant = WallTextSecondary,
+                outline = WallBorder,
+                outlineVariant = WallOutlineSubtle
+            )
+        } else {
+            rawColorScheme.copy(
+                background = WallBgLight,
+                onBackground = WallTextLight,
+                surface = WallSurfaceElevatedLight,
+                onSurface = WallTextLight,
+                surfaceVariant = WallSurfaceLight,
+                onSurfaceVariant = WallTextSecondaryLight,
+                outline = WallBorderLight,
+                outlineVariant = WallOutlineSubtleLight
+            )
+        }
+    }
+
+    val tokens = remember(darkTheme, colorScheme.primary, colorScheme.onPrimary) {
+        (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
+            accent = colorScheme.primary,
+            onAccent = colorScheme.onPrimary
         )
     }
 
-    val tokens = (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
-        accent = colorScheme.primary,
-        onAccent = colorScheme.onPrimary
-    )
-
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
+        LaunchedEffect(view, darkTheme) {
             val activity = view.context as? Activity
             if (activity != null) {
                 val window = activity.window

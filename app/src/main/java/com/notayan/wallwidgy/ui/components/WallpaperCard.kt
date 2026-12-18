@@ -1,29 +1,33 @@
 package com.notayan.wallwidgy.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -40,11 +44,12 @@ private val FavoriteButtonBorder = Color(0x24FFFFFF)
 fun WallpaperCard(
     wallpaper: Wallpaper,
     isFavorite: Boolean,
-    onFavoriteClick: () -> Unit,
-    onClick: () -> Unit,
+    onFavoriteClick: (Wallpaper) -> Unit,
+    onClick: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val tokens = WallTheme.tokens
     val isDesktop = wallpaper.orientation.equals("Desktop", ignoreCase = true)
 
@@ -56,13 +61,30 @@ fun WallpaperCard(
         }
     }
 
-    val imageRequest = remember(wallpaper.cacheUrl, isDesktop) {
+    val cacheUrl = wallpaper.cacheUrl
+    var retryAttempt by remember(cacheUrl) { mutableIntStateOf(0) }
+    val imageRequest = remember(cacheUrl, isDesktop, retryAttempt) {
         ImageRequest.Builder(context)
-            .data(wallpaper.cacheUrl)
-            .size(if (isDesktop) 640 else 380, if (isDesktop) 400 else 680)
+            .data(cacheUrl)
+            .size(if (isDesktop) 480 else 280, if (isDesktop) 300 else 500)
             .precision(Precision.INEXACT)
+            .allowHardware(false)
+            .allowRgb565(true)
+            .apply {
+                if (retryAttempt > 0) {
+                    setParameter("retry", retryAttempt)
+                }
+            }
             .crossfade(false)
             .build()
+    }
+
+    val handleCardClick = remember(wallpaper, onClick) { { onClick(wallpaper) } }
+    val handleFavClick = remember(wallpaper, onFavoriteClick, haptic) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onFavoriteClick(wallpaper)
+        }
     }
 
     Box(
@@ -72,15 +94,20 @@ fun WallpaperCard(
             .clip(CardShape)
             .background(tokens.card)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = null,
                 indication = null,
-                onClick = onClick
+                onClick = handleCardClick
             )
     ) {
         AsyncImage(
             model = imageRequest,
             contentDescription = wallpaper.data?.title ?: wallpaper.fileName,
             contentScale = ContentScale.Crop,
+            onError = {
+                if (retryAttempt < 1) {
+                    retryAttempt++
+                }
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -89,13 +116,18 @@ fun WallpaperCard(
                 .align(Alignment.BottomEnd)
                 .padding(10.dp)
                 .size(34.dp)
-                .clip(CircleShape)
-                .background(FavoriteButtonBg)
-                .border(1.dp, FavoriteButtonBorder, CircleShape)
+                .drawBehind {
+                    drawCircle(color = FavoriteButtonBg)
+                    drawCircle(
+                        color = FavoriteButtonBorder,
+                        radius = size.minDimension * 0.5f - 0.5.dp.toPx(),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = null,
                     indication = null,
-                    onClick = onFavoriteClick
+                    onClick = handleFavClick
                 ),
             contentAlignment = Alignment.Center
         ) {

@@ -1,12 +1,22 @@
 # Add project specific R8 rules here.
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Serialization models & companion serializers used by Retrofit + kotlinx.serialization
+-keep,includedescriptorclasses class com.notayan.wallwidgy.data.** { *; }
+-keep,includedescriptorclasses class com.notayan.wallwidgy.network.GitHubRelease** { *; }
+-keep,includedescriptorclasses class com.notayan.wallwidgy.network.GitHubAsset** { *; }
+-keepclassmembers class * {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Retrofit service interface (preserve suspend Continuation generic signatures cleanly)
+-keep,includedescriptorclasses interface com.notayan.wallwidgy.network.WallpaperApi { *; }
+
+# Keep MediaPipe JNI entrypoints cleanly
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.**
+-dontwarn com.google.errorprone.annotations.**

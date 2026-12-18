@@ -123,13 +123,6 @@ val Icons.Outlined.Shield: ImageVector
         "M12,2L4,5v6.09c0,5.05,3.41,9.76,8,10.91c4.59,-1.15,8,-5.86,8,-10.91V5L12,2ZM18,11.09c0,4,-2.55,7.7,-6,8.83c-3.45,-1.13,-6,-4.82,-6,-8.83V6.31l6,-2.12l6,2.12V11.09Z"
     ).also { _outlined_Shield = it }
 
-private var _outlined_Storage: ImageVector? = null
-val Icons.Outlined.Storage: ImageVector
-    get() = _outlined_Storage ?: materialVector(
-        "Outlined.Storage",
-        "M2,20h20v-4L2,16v4ZM4,17h2v2L4,19v-2ZM2,4v4h20L22,4L2,4ZM6,7L4,7L4,5h2v2ZM2,14h20v-4L2,10v4ZM4,11h2v2L4,13v-2Z"
-    ).also { _outlined_Storage = it }
-
 private var _outlined_SystemUpdate: ImageVector? = null
 val Icons.Outlined.SystemUpdate: ImageVector
     get() = _outlined_SystemUpdate ?: materialVector(
@@ -192,3 +185,10 @@ val Icons.Outlined.Wallpaper: ImageVector
         "Outlined.Wallpaper",
         "M4,4h7L11,2L4,2c-1.1,0,-2,0.9,-2,2v7h2L4,4ZM10,13l-4,5h12l-3,-4l-2.03,2.71L10,13ZM17,8.5c0,-0.83,-0.67,-1.5,-1.5,-1.5S14,7.67,14,8.5s0.67,1.5,1.5,1.5S17,9.33,17,8.5ZM20,2h-7v2h7v7h2L22,4c0,-1.1,-0.9,-2,-2,-2ZM20,20h-7v2h7c1.1,0,2,-0.9,2,-2v-7h-2v7ZM4,13L2,13v7c0,1.1,0.9,2,2,2h7v-2L4,20v-7Z"
     ).also { _outlined_Wallpaper = it }
+
+private var _outlined_DesktopWindows: ImageVector? = null
+val Icons.Outlined.DesktopWindows: ImageVector
+    get() = _outlined_DesktopWindows ?: materialVector(
+        "Outlined.DesktopWindows",
+        "M21,2L3,2c-1.1,0,-2,0.9,-2,2v12c0,1.1,0.9,2,2,2h7v2L8,20v2h8v-2h-2v-2h7c1.1,0,2,-0.9,2,-2L23,4c0,-1.1,-0.9,-2,-2,-2ZM21,16L3,16L3,4h18v12Z"
+    ).also { _outlined_DesktopWindows = it }

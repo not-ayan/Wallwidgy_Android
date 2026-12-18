@@ -16,17 +16,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,9 +43,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,13 +55,16 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,21 +83,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.notayan.wallwidgy.ui.components.VerticalLazyListScrollbar
+import com.notayan.wallwidgy.ui.components.VerticalStaggeredGridScrollbar
 import com.notayan.wallwidgy.ui.components.WallHairlineCard
-import com.notayan.wallwidgy.ui.icons.Code
-import com.notayan.wallwidgy.ui.icons.DeleteOutline
-import com.notayan.wallwidgy.ui.icons.Download
-import com.notayan.wallwidgy.ui.icons.HelpOutline
-import com.notayan.wallwidgy.ui.icons.Image
-import com.notayan.wallwidgy.ui.icons.Link
-import com.notayan.wallwidgy.ui.icons.OpenInNew
-import com.notayan.wallwidgy.ui.icons.Palette
-import com.notayan.wallwidgy.ui.icons.Schedule
-import com.notayan.wallwidgy.ui.icons.Shield
-import com.notayan.wallwidgy.ui.icons.Storage
-import com.notayan.wallwidgy.ui.icons.SystemUpdate
-import com.notayan.wallwidgy.ui.icons.WarningAmber
 import com.notayan.wallwidgy.ui.components.WallHairlineDivider
 import com.notayan.wallwidgy.ui.components.WallPrimaryPillButton
 import com.notayan.wallwidgy.ui.components.WallRadius
@@ -99,27 +93,400 @@ import com.notayan.wallwidgy.ui.components.WallScreenHeader
 import com.notayan.wallwidgy.ui.components.WallSecondaryPillButton
 import com.notayan.wallwidgy.ui.components.WallSectionHeading
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
+import com.notayan.wallwidgy.ui.icons.Code
+import com.notayan.wallwidgy.ui.icons.DeleteOutline
+import com.notayan.wallwidgy.ui.icons.Download
+import com.notayan.wallwidgy.ui.icons.HelpOutline
+import com.notayan.wallwidgy.ui.icons.Image
+import com.notayan.wallwidgy.ui.icons.Link
+import com.notayan.wallwidgy.ui.icons.OpenInNew
+import com.notayan.wallwidgy.ui.icons.Schedule
+import com.notayan.wallwidgy.ui.icons.Shield
+import com.notayan.wallwidgy.ui.icons.SystemUpdate
+import com.notayan.wallwidgy.ui.icons.WarningAmber
+import com.notayan.wallwidgy.network.DohMode
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.ModelState
 import com.notayan.wallwidgy.ui.viewmodel.UpdateState
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import com.notayan.wallwidgy.update.UpdateManager
+import coil.imageLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun wallSwitchColors(): SwitchColors {
+    val tokens = WallTheme.tokens
+    return SwitchDefaults.colors(
+        checkedThumbColor = tokens.onAccent,
+        checkedTrackColor = tokens.accent,
+        uncheckedThumbColor = tokens.textSecondary,
+        uncheckedTrackColor = tokens.card
+    )
+}
+
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+@Composable
+private fun FeedAndPreviewSettingsSection(viewModel: WallpaperViewModel) {
+    val tokens = WallTheme.tokens
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val heroHeaderEnabled = viewModel.heroHeaderEnabled.collectAsState().value
+    val autoHdLoadEnabled = viewModel.autoHdLoadEnabled.collectAsState().value
+    var cacheRefreshTick by remember { mutableStateOf(0) }
+    var isClearingCache by remember { mutableStateOf(false) }
+    val cacheBytes by produceState(initialValue = 0L, context, cacheRefreshTick) {
+        value = withContext(Dispatchers.IO) {
+            directorySizeBytes(java.io.File(context.cacheDir, "coil_cache")) +
+                directorySizeBytes(java.io.File(context.cacheDir, "http_cache"))
+        }
+    }
+    val cacheLabel = remember(cacheBytes) {
+        if (cacheBytes <= 0L) "Empty" else UpdateManager.formatBytes(cacheBytes)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Feed and previews")
+
+        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsToggleRow(
+                    title = "Hero banner header",
+                    subtitle = "Show the auto-scrolling banner on Home",
+                    checked = heroHeaderEnabled,
+                    onCheckedChange = viewModel::setHeroHeaderEnabled
+                )
+                SettingsToggleRow(
+                    title = "Auto-load full resolution",
+                    subtitle = "Load full quality automatically on open",
+                    checked = autoHdLoadEnabled,
+                    onCheckedChange = viewModel::setAutoHdLoadEnabled
+                )
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.control),
+                    color = tokens.control,
+                    border = BorderStroke(1.dp, tokens.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Image & feed cache",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "$cacheLabel used on device",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                        WallSecondaryPillButton(
+                            text = if (isClearingCache) "Clearing..." else "Clear",
+                            onClick = {
+                                if (!isClearingCache) {
+                                    isClearingCache = true
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                context.imageLoader.memoryCache?.clear()
+                                                context.imageLoader.diskCache?.clear()
+                                                java.io.File(context.cacheDir, "coil_cache").deleteRecursively()
+                                                java.io.File(context.cacheDir, "http_cache").deleteRecursively()
+                                            }
+                                        }
+                                        cacheRefreshTick++
+                                        isClearingCache = false
+                                        Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun directorySizeBytes(dir: java.io.File): Long {
+    if (!dir.exists()) return 0L
+    if (dir.isFile) return dir.length()
+    val children = dir.listFiles() ?: return 0L
+    var total = 0L
+    for (child in children) {
+        total += directorySizeBytes(child)
+    }
+    return total
+}
+
+@Composable
+private fun NetworkDohSection(viewModel: WallpaperViewModel) {
+    val tokens = WallTheme.tokens
+    val dohMode by viewModel.dohMode.collectAsState()
+    val dohStatus by viewModel.dohStatus.collectAsState()
+    val testMessage by viewModel.dohTestMessage.collectAsState()
+    val isTesting by viewModel.isTestingDoh.collectAsState()
+
+    val (badgeLabel, badgeColor) = when {
+        dohMode == DohMode.OFF -> "System" to tokens.textSecondary
+        dohStatus.usingMirrorForRaw -> "${dohStatus.activeEndpoint} + CDN" to tokens.accent
+        dohStatus.proxyEngaged -> "${dohStatus.activeEndpoint} Active" to tokens.accent
+        else -> "Standby" to tokens.textSecondary
+    }
+
+    val statusText = when {
+        dohMode == DohMode.OFF -> "Using system DNS only; DoH failover is off."
+        dohStatus.usingMirrorForRaw -> "raw.githubusercontent.com blocked -> using ${dohStatus.activeEndpoint} + jsDelivr mirror."
+        dohStatus.proxyEngaged && dohMode == DohMode.ALWAYS -> "Routing DNS requests directly through ${dohStatus.activeEndpoint} DoH."
+        dohStatus.proxyEngaged -> "Failover engaged -> routing requests via ${dohStatus.activeEndpoint} DoH."
+        else -> "Connects to 1.1.1.1 automatically if raw.githubusercontent.com fails."
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Connection and DoH")
+
+        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "1.1.1.1 DoH proxy",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = tokens.textPrimary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(WallRadius.pill),
+                        color = tokens.control,
+                        border = BorderStroke(1.dp, tokens.border)
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.control),
+                    color = tokens.control,
+                    border = BorderStroke(1.dp, tokens.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DohMode.entries.forEach { option ->
+                            val selected = dohMode == option
+                            Surface(
+                                onClick = { viewModel.setDohMode(option) },
+                                shape = RoundedCornerShape(WallRadius.control),
+                                color = if (selected) tokens.highContrastCta else Color.Transparent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) tokens.onHighContrastCta else tokens.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val footerText = testMessage ?: dohStatus.lastLatencyMs?.let { "Last 1.1.1.1 lookup: $it ms" } ?: "Port 443 · RFC 8484"
+                    Text(
+                        text = footerText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    WallSecondaryPillButton(
+                        text = if (isTesting) "Testing..." else "Test 1.1.1.1",
+                        onClick = { if (!isTesting) viewModel.testDohConnection() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    val tokens = WallTheme.tokens
+    Surface(
+        onClick = { if (enabled) onCheckedChange(!checked) },
+        enabled = enabled,
+        shape = RoundedCornerShape(WallRadius.control),
+        color = tokens.control,
+        border = BorderStroke(1.dp, tokens.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                colors = wallSwitchColors()
+            )
+        }
+    }
+}
+
+private enum class AboutSectionKey {
+    Updates,
+    Count,
+    FeedPreview,
+    Sources,
+    Network,
+    Platform,
+    SmartSearch,
+    Creator,
+    Appearance,
+    Api,
+    Legal
+}
+
+private val WideAboutSections = listOf(
+    AboutSectionKey.Updates,
+    AboutSectionKey.Count,
+    AboutSectionKey.FeedPreview,
+    AboutSectionKey.Sources,
+    AboutSectionKey.Network,
+    AboutSectionKey.Platform,
+    AboutSectionKey.SmartSearch,
+    AboutSectionKey.Creator,
+    AboutSectionKey.Appearance,
+    AboutSectionKey.Api,
+    AboutSectionKey.Legal
+)
+
+private val CompactAboutSections = listOf(
+    AboutSectionKey.Updates,
+    AboutSectionKey.Count,
+    AboutSectionKey.FeedPreview,
+    AboutSectionKey.Sources,
+    AboutSectionKey.Network,
+    AboutSectionKey.SmartSearch,
+    AboutSectionKey.Appearance,
+    AboutSectionKey.Platform,
+    AboutSectionKey.Creator,
+    AboutSectionKey.Api,
+    AboutSectionKey.Legal
+)
+
+@Composable
+private fun AboutSectionContent(
+    section: AboutSectionKey,
+    viewModel: WallpaperViewModel,
+    context: Context,
+    creatorAge: Int,
+    isBirthday: Boolean
+) {
+    when (section) {
+        AboutSectionKey.Updates -> VersionUpdatesSection(viewModel = viewModel, context = context)
+        AboutSectionKey.Count -> WallpaperCountCard(viewModel = viewModel)
+        AboutSectionKey.FeedPreview -> FeedAndPreviewSettingsSection(viewModel = viewModel)
+        AboutSectionKey.Sources -> IndexManagementSection(viewModel = viewModel, context = context)
+        AboutSectionKey.Network -> NetworkDohSection(viewModel = viewModel)
+        AboutSectionKey.Platform -> PlatformSection()
+        AboutSectionKey.SmartSearch -> SmartSearchSection(viewModel = viewModel, context = context)
+        AboutSectionKey.Creator -> CreatorSection(
+            creatorAge = creatorAge,
+            isBirthday = isBirthday,
+            onOpenGithub = { openUrl(context, "https://github.com/not-ayan") },
+            onOpenEmail = { openEmail(context, "notayan99@gmail.com") },
+            onOpenTelegram = { openUrl(context, "https://t.me/Not_ayan99") }
+        )
+        AboutSectionKey.Appearance -> AppearanceSection(viewModel = viewModel, context = context)
+        AboutSectionKey.Api -> DeveloperApiSection(
+            onOpenDocs = { openUrl(context, "https://wallwidgy.vercel.app/api") }
+        )
+        AboutSectionKey.Legal -> LegalSection()
+    }
+}
+
 @Composable
 fun AboutScreen(
-    viewModel: WallpaperViewModel,
-    onNavigateHome: () -> Unit,
-    onNavigateBack: () -> Unit
+    viewModel: WallpaperViewModel
 ) {
     val context = LocalContext.current
     val layout = rememberWallLayout()
     val isBirthday = remember { isTodayBirthday(10, 31) }
     val creatorAge = remember { calculateAge(2002, 10, 31) }
+
+    LaunchedEffect(Unit) {
+        viewModel.dismissSettingsHint()
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         WallScreenHeader(
@@ -135,7 +502,9 @@ fun AboutScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             if (layout.isWide) {
+                val gridState = rememberLazyStaggeredGridState()
                 LazyVerticalStaggeredGrid(
+                    state = gridState,
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier
                         .widthIn(max = 1080.dp)
@@ -149,57 +518,53 @@ fun AboutScreen(
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalItemSpacing = 20.dp
                 ) {
-                    item(key = "updates") { VersionUpdatesSection(viewModel = viewModel, context = context) }
-                    item(key = "count") { WallpaperCountCard(viewModel = viewModel) }
-                    item(key = "sources") { IndexManagementSection(viewModel = viewModel, context = context) }
-                    item(key = "platform") { PlatformSection() }
-                    item(key = "smart_search") { SmartSearchSection(viewModel = viewModel, context = context) }
-                    item(key = "creator") {
-                        CreatorSection(
+                    items(
+                        count = WideAboutSections.size,
+                        key = { WideAboutSections[it].name },
+                        contentType = { WideAboutSections[it] }
+                    ) { index ->
+                        AboutSectionContent(
+                            section = WideAboutSections[index],
+                            viewModel = viewModel,
+                            context = context,
                             creatorAge = creatorAge,
-                            isBirthday = isBirthday,
-                            onOpenGithub = { openUrl(context, "https://github.com/not-ayan") },
-                            onOpenEmail = { openEmail(context, "notayan99@gmail.com") },
-                            onOpenTelegram = { openUrl(context, "https://t.me/Not_ayan99") }
+                            isBirthday = isBirthday
                         )
                     }
-                    item(key = "appearance") { AppearanceSection(viewModel = viewModel, context = context) }
-                    item(key = "api") {
-                        DeveloperApiSection(onOpenDocs = { openUrl(context, "https://wallwidgy.vercel.app/api") })
-                    }
-                    item(key = "legal") { LegalSection() }
                 }
+                VerticalStaggeredGridScrollbar(gridState = gridState)
             } else {
+                val listState = rememberLazyListState()
+                val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = layout.horizontalPadding,
                         end = layout.horizontalPadding,
                         top = 8.dp,
-                        bottom = 28.dp
+                        bottom = 100.dp + navBottomInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    item(key = "updates") { VersionUpdatesSection(viewModel = viewModel, context = context) }
-                    item(key = "count") { WallpaperCountCard(viewModel = viewModel) }
-                    item(key = "sources") { IndexManagementSection(viewModel = viewModel, context = context) }
-                    item(key = "smart_search") { SmartSearchSection(viewModel = viewModel, context = context) }
-                    item(key = "appearance") { AppearanceSection(viewModel = viewModel, context = context) }
-                    item(key = "platform") { PlatformSection() }
-                    item(key = "creator") {
-                        CreatorSection(
+                    items(
+                        count = CompactAboutSections.size,
+                        key = { CompactAboutSections[it].name },
+                        contentType = { CompactAboutSections[it] }
+                    ) { index ->
+                        AboutSectionContent(
+                            section = CompactAboutSections[index],
+                            viewModel = viewModel,
+                            context = context,
                             creatorAge = creatorAge,
-                            isBirthday = isBirthday,
-                            onOpenGithub = { openUrl(context, "https://github.com/not-ayan") },
-                            onOpenEmail = { openEmail(context, "notayan99@gmail.com") },
-                            onOpenTelegram = { openUrl(context, "https://t.me/Not_ayan99") }
+                            isBirthday = isBirthday
                         )
                     }
-                    item(key = "api") {
-                        DeveloperApiSection(onOpenDocs = { openUrl(context, "https://wallwidgy.vercel.app/api") })
-                    }
-                    item(key = "legal") { LegalSection() }
                 }
+                VerticalLazyListScrollbar(
+                    listState = listState,
+                    bottomPadding = 86.dp + navBottomInset
+                )
             }
         }
     }
@@ -212,7 +577,9 @@ private fun VersionUpdatesSection(
 ) {
     val tokens = WallTheme.tokens
     val updateState by viewModel.updateState.collectAsState()
-    val currentVersion = remember { UpdateManager.getCurrentVersion(context) }
+    val currentVersion by produceState(initialValue = "...") {
+        value = withContext(Dispatchers.IO) { UpdateManager.getCurrentVersion(context) }
+    }
 
     WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
         Row(
@@ -303,9 +670,14 @@ private fun VersionUpdatesSection(
                 )
             }
             is UpdateState.UpdateAvailable -> {
+                val sizeStr = remember(state.assetSizeBytes) { UpdateManager.formatBytes(state.assetSizeBytes) }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "Version ${state.latestVersion} is ready to download.",
+                    text = if (sizeStr.isNotEmpty()) {
+                        "${state.latestVersion} · $sizeStr ready to download."
+                    } else {
+                        "Version ${state.latestVersion} is ready to download."
+                    },
                     style = MaterialTheme.typography.bodyMedium.tabular,
                     color = tokens.textPrimary
                 )
@@ -315,7 +687,7 @@ private fun VersionUpdatesSection(
                         text = state.releaseNotes,
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -325,15 +697,15 @@ private fun VersionUpdatesSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     WallSecondaryPillButton(
-                        text = "Dismiss",
-                        onClick = { viewModel.resetUpdateState() },
+                        text = "View details",
+                        onClick = { viewModel.openUpdateScreen() },
                         modifier = Modifier.weight(1f)
                     )
                     WallPrimaryPillButton(
-                        text = "Install",
+                        text = "Download",
                         icon = Icons.Outlined.Download,
                         onClick = { viewModel.startDownload(context, state.downloadUrl) },
-                        modifier = Modifier.weight(1.4f)
+                        modifier = Modifier.weight(1.2f)
                     )
                 }
             }
@@ -344,25 +716,42 @@ private fun VersionUpdatesSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Downloading update",
+                        text = "Downloading ${state.latestVersion}",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "${state.progress}%",
+                        text = if (state.progress >= 0) "${state.progress}%" else "...",
                         style = MaterialTheme.typography.bodySmall.tabular,
                         color = tokens.accent
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { state.progress / 100f },
-                    color = tokens.accent,
-                    trackColor = tokens.control,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(WallRadius.pill))
+                if (state.progress >= 0) {
+                    LinearProgressIndicator(
+                        progress = { (state.progress / 100f).coerceIn(0f, 1f) },
+                        color = tokens.accent,
+                        trackColor = tokens.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(WallRadius.pill))
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = tokens.accent,
+                        trackColor = tokens.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(WallRadius.pill))
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                WallSecondaryPillButton(
+                    text = "Cancel",
+                    onClick = { viewModel.cancelUpdateDownload() },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             is UpdateState.ReadyToInstall -> {
@@ -370,7 +759,13 @@ private fun VersionUpdatesSection(
                 WallPrimaryPillButton(
                     text = "Install update",
                     icon = Icons.Outlined.CheckCircle,
-                    onClick = { viewModel.installUpdate(context, state.apkFile) },
+                    onClick = {
+                        if (!UpdateManager.canRequestPackageInstalls(context)) {
+                            viewModel.openUpdateScreen()
+                        } else {
+                            viewModel.installUpdate(context, state.apkFile)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -462,7 +857,6 @@ private fun IndexManagementSection(
     context: Context
 ) {
     val tokens = WallTheme.tokens
-    val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
 
     val currentDefaultIndexEnabled by viewModel.defaultIndexEnabled.collectAsState()
@@ -472,7 +866,6 @@ private fun IndexManagementSection(
     var localDefaultIndexEnabled by remember(currentDefaultIndexEnabled) { mutableStateOf(currentDefaultIndexEnabled) }
     var localCustomIndices by remember(currentCustomIndices) { mutableStateOf(currentCustomIndices) }
     var localEnabledCustomIndices by remember(currentEnabledCustomIndices) { mutableStateOf(currentEnabledCustomIndices) }
-    var newIndexUrl by remember { mutableStateOf("") }
 
     val onToggleDefault: (Boolean) -> Unit = { localDefaultIndexEnabled = it }
     val onToggleCustom: (String, Boolean) -> Unit = { url, enabled ->
@@ -482,24 +875,14 @@ private fun IndexManagementSection(
         localCustomIndices = localCustomIndices - url
         localEnabledCustomIndices = localEnabledCustomIndices - url
     }
-    val onNewUrlChange: (String) -> Unit = { newIndexUrl = it }
-    val onAddUrl: () -> Unit = {
-        if (newIndexUrl.isNotBlank()) {
-            val trimmed = newIndexUrl.trim()
-            localCustomIndices = localCustomIndices + trimmed
-            localEnabledCustomIndices = localEnabledCustomIndices + trimmed
-            newIndexUrl = ""
-            focusManager.clearFocus()
-        }
-    }
-    val onOpenGuide: () -> Unit = { openUrl(context, "https://github.com/not-ayan/custom_index") }
+    val onOpenGuide = remember(context) { { openUrl(context, "https://github.com/not-ayan/custom_index") } }
     val hasChanges = localDefaultIndexEnabled != currentDefaultIndexEnabled ||
         localCustomIndices != currentCustomIndices ||
         localEnabledCustomIndices != currentEnabledCustomIndices
-    val onSaveAndRestart: () -> Unit = {
+    val onSaveChanges: () -> Unit = {
         coroutineScope.launch {
             viewModel.saveIndexSettings(localDefaultIndexEnabled, localCustomIndices, localEnabledCustomIndices)
-            restartApp(context)
+            Toast.makeText(context, "Sources updated", Toast.LENGTH_SHORT).show()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -540,6 +923,7 @@ private fun IndexManagementSection(
 
                 // Default Index Row
                 Surface(
+                    onClick = { onToggleDefault(!localDefaultIndexEnabled) },
                     shape = RoundedCornerShape(WallRadius.control),
                     color = tokens.control,
                     border = BorderStroke(1.dp, tokens.border),
@@ -578,12 +962,7 @@ private fun IndexManagementSection(
                         Switch(
                             checked = localDefaultIndexEnabled,
                             onCheckedChange = onToggleDefault,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = tokens.onAccent,
-                                checkedTrackColor = tokens.accent,
-                                uncheckedThumbColor = tokens.textSecondary,
-                                uncheckedTrackColor = tokens.card
-                            )
+                            colors = wallSwitchColors()
                         )
                     }
                 }
@@ -605,6 +984,9 @@ private fun IndexManagementSection(
                 } else {
                     localCustomIndices.forEach { url ->
                         val isEnabled = localEnabledCustomIndices.contains(url)
+                        val feedTitle = remember(url) {
+                            url.substringBeforeLast("/").substringAfterLast("/").ifEmpty { "Custom feed" }
+                        }
                         Surface(
                             shape = RoundedCornerShape(WallRadius.control),
                             color = tokens.control,
@@ -622,7 +1004,7 @@ private fun IndexManagementSection(
                                         .padding(end = 10.dp)
                                 ) {
                                     Text(
-                                        text = url.substringBeforeLast("/").substringAfterLast("/").ifEmpty { "Custom feed" },
+                                        text = feedTitle,
                                         style = MaterialTheme.typography.titleSmall,
                                         color = tokens.textPrimary,
                                         maxLines = 1,
@@ -640,12 +1022,7 @@ private fun IndexManagementSection(
                                     Switch(
                                         checked = isEnabled,
                                         onCheckedChange = { onToggleCustom(url, it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = tokens.onAccent,
-                                            checkedTrackColor = tokens.accent,
-                                            uncheckedThumbColor = tokens.textSecondary,
-                                            uncheckedTrackColor = tokens.card
-                                        )
+                                        colors = wallSwitchColors()
                                     )
                                     IconButton(onClick = { onRemoveCustom(url) }) {
                                         Icon(
@@ -661,62 +1038,12 @@ private fun IndexManagementSection(
                     }
                 }
 
-                // Add Custom URL
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newIndexUrl,
-                        onValueChange = onNewUrlChange,
-                        placeholder = {
-                            Text(
-                                text = "Paste index.json URL",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { onAddUrl() }),
-                        shape = RoundedCornerShape(WallRadius.control),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = tokens.control,
-                            unfocusedContainerColor = tokens.control,
-                            focusedTextColor = tokens.textPrimary,
-                            unfocusedTextColor = tokens.textPrimary,
-                            focusedBorderColor = tokens.accent,
-                            unfocusedBorderColor = tokens.border
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Surface(
-                        onClick = onAddUrl,
-                        shape = RoundedCornerShape(WallRadius.control),
-                        color = tokens.highContrastCta,
-                        modifier = Modifier.height(52.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = "Add",
-                                tint = tokens.onHighContrastCta,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Add",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = tokens.onHighContrastCta
-                            )
-                        }
+                AddCustomIndexUrlRow(
+                    onAdd = { trimmed ->
+                        localCustomIndices = localCustomIndices + trimmed
+                        localEnabledCustomIndices = localEnabledCustomIndices + trimmed
                     }
-                }
+                )
 
                 Surface(
                     onClick = onOpenGuide,
@@ -755,12 +1082,83 @@ private fun IndexManagementSection(
                 if (hasChanges) {
                     WallHairlineDivider()
                     WallPrimaryPillButton(
-                        text = "Save and restart",
-                        icon = Icons.Outlined.Refresh,
-                        onClick = onSaveAndRestart,
+                        text = "Save sources",
+                        icon = Icons.Outlined.CheckCircle,
+                        onClick = onSaveChanges,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddCustomIndexUrlRow(onAdd: (String) -> Unit) {
+    val tokens = WallTheme.tokens
+    val focusManager = LocalFocusManager.current
+    var newIndexUrl by remember { mutableStateOf("") }
+
+    val submitUrl = {
+        if (newIndexUrl.isNotBlank()) {
+            onAdd(newIndexUrl.trim())
+            newIndexUrl = ""
+            focusManager.clearFocus()
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = newIndexUrl,
+            onValueChange = { newIndexUrl = it },
+            placeholder = {
+                Text(
+                    text = "Paste index.json URL",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submitUrl() }),
+            shape = RoundedCornerShape(WallRadius.control),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = tokens.control,
+                unfocusedContainerColor = tokens.control,
+                focusedTextColor = tokens.textPrimary,
+                unfocusedTextColor = tokens.textPrimary,
+                focusedBorderColor = tokens.accent,
+                unfocusedBorderColor = tokens.border
+            ),
+            modifier = Modifier.weight(1f)
+        )
+
+        Surface(
+            onClick = submitUrl,
+            shape = RoundedCornerShape(WallRadius.control),
+            color = tokens.highContrastCta,
+            modifier = Modifier.height(52.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "Add",
+                    tint = tokens.onHighContrastCta,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Add",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.onHighContrastCta
+                )
             }
         }
     }
@@ -786,52 +1184,19 @@ private fun SmartSearchSection(
                     color = tokens.textSecondary
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(WallRadius.control),
-                    color = tokens.control,
-                    border = BorderStroke(1.dp, tokens.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
-                        ) {
-                            Text(
-                                text = "On-device concept search",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = tokens.textPrimary
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = when (val s = modelState) {
-                                    is ModelState.NotDownloaded -> "Model not downloaded (~15 MB)"
-                                    is ModelState.Downloading -> "Downloading model: ${s.progress}%"
-                                    is ModelState.Ready -> "Model ready offline"
-                                    is ModelState.Error -> "Error: ${s.message}"
-                                },
-                                style = MaterialTheme.typography.bodySmall.tabular,
-                                color = tokens.textSecondary
-                            )
-                        }
-                        Switch(
-                            checked = semanticEnabled,
-                            onCheckedChange = { viewModel.setSemanticSearchEnabled(context, it) },
-                            enabled = modelState !is ModelState.Downloading,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = tokens.onAccent,
-                                checkedTrackColor = tokens.accent,
-                                uncheckedThumbColor = tokens.textSecondary,
-                                uncheckedTrackColor = tokens.card
-                            )
-                        )
-                    }
+                val modelSubtitle = when (val s = modelState) {
+                    is ModelState.NotDownloaded -> "Model not downloaded (~15 MB)"
+                    is ModelState.Downloading -> "Downloading model: ${s.progress}%"
+                    is ModelState.Ready -> "Model ready offline"
+                    is ModelState.Error -> "Error: ${s.message}"
                 }
+                SettingsToggleRow(
+                    title = "On-device concept search",
+                    subtitle = modelSubtitle,
+                    checked = semanticEnabled,
+                    enabled = modelState !is ModelState.Downloading,
+                    onCheckedChange = { viewModel.setSemanticSearchEnabled(context, it) }
+                )
 
                 when (val s = modelState) {
                     is ModelState.Ready -> {
@@ -887,10 +1252,10 @@ private fun AppearanceSection(
     val onMonetChange: (Boolean) -> Unit = { localMonetEnabled = it }
     val onAccentChange: (Int) -> Unit = { localAccentColor = it }
     val hasChanges = localMonetEnabled != currentMonetEnabled || localAccentColor != currentAccentColor
-    val onSaveAndRestart: () -> Unit = {
+    val onSaveTheme: () -> Unit = {
         coroutineScope.launch {
             viewModel.saveThemeSettings(localMonetEnabled, localAccentColor)
-            restartApp(context)
+            Toast.makeText(context, "Appearance updated", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -899,46 +1264,12 @@ private fun AppearanceSection(
 
         WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(WallRadius.control),
-                    color = tokens.control,
-                    border = BorderStroke(1.dp, tokens.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
-                        ) {
-                            Text(
-                                text = "Dynamic color (Monet)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = tokens.textPrimary
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "Derive accent color from system wallpaper on Android 12+.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
-                        }
-                        Switch(
-                            checked = localMonetEnabled,
-                            onCheckedChange = onMonetChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = tokens.onAccent,
-                                checkedTrackColor = tokens.accent,
-                                uncheckedThumbColor = tokens.textSecondary,
-                                uncheckedTrackColor = tokens.card
-                            )
-                        )
-                    }
-                }
+                SettingsToggleRow(
+                    title = "Dynamic color (Monet)",
+                    subtitle = "Derive accent color from system wallpaper on Android 12+.",
+                    checked = localMonetEnabled,
+                    onCheckedChange = onMonetChange
+                )
 
                 if (!localMonetEnabled) {
                     WallHairlineDivider()
@@ -985,98 +1316,116 @@ private fun AppearanceSection(
 
                     WallHairlineDivider()
 
-                    var hueValue by remember { mutableFloatStateOf(0f) }
-                    var saturationValue by remember { mutableFloatStateOf(0f) }
-                    var brightnessValue by remember { mutableFloatStateOf(0f) }
-                    var syncedColor by remember { mutableStateOf<Int?>(null) }
-                    if (syncedColor != localAccentColor) {
-                        val hsv = FloatArray(3)
-                        android.graphics.Color.colorToHSV(localAccentColor, hsv)
-                        hueValue = hsv[0]
-                        saturationValue = hsv[1]
-                        brightnessValue = hsv[2]
-                        syncedColor = localAccentColor
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = "Custom accent",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tokens.textSecondary
-                        )
-
-                        Surface(
-                            shape = RoundedCornerShape(WallRadius.control),
-                            color = Color(localAccentColor),
-                            border = BorderStroke(1.dp, tokens.borderStrong),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = String.format("#%06X", 0xFFFFFF and localAccentColor),
-                                    style = MaterialTheme.typography.titleSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (Color(localAccentColor).luminance() > 0.5f) Color.Black else Color.White
-                                )
-                            }
-                        }
-
-                        ColorChannelSlider(
-                            label = "Hue",
-                            valueText = "${hueValue.roundToInt()}°",
-                            value = hueValue,
-                            range = 0f..360f,
-                            thumbAndTrackColor = Color.hsv(hueValue, 0.7f, 0.85f),
-                            onValueChange = {
-                                hueValue = it
-                                val nextColor = android.graphics.Color.HSVToColor(floatArrayOf(it, saturationValue, brightnessValue))
-                                syncedColor = nextColor
-                                onAccentChange(nextColor)
-                            }
-                        )
-
-                        ColorChannelSlider(
-                            label = "Saturation",
-                            valueText = "${(saturationValue * 100).roundToInt()}%",
-                            value = saturationValue,
-                            range = 0f..1f,
-                            thumbAndTrackColor = Color.hsv(hueValue, saturationValue, 0.85f),
-                            onValueChange = {
-                                saturationValue = it
-                                val nextColor = android.graphics.Color.HSVToColor(floatArrayOf(hueValue, it, brightnessValue))
-                                syncedColor = nextColor
-                                onAccentChange(nextColor)
-                            }
-                        )
-
-                        ColorChannelSlider(
-                            label = "Brightness",
-                            valueText = "${(brightnessValue * 100).roundToInt()}%",
-                            value = brightnessValue,
-                            range = 0f..1f,
-                            thumbAndTrackColor = Color(localAccentColor),
-                            onValueChange = {
-                                brightnessValue = it
-                                val nextColor = android.graphics.Color.HSVToColor(floatArrayOf(hueValue, saturationValue, it))
-                                syncedColor = nextColor
-                                onAccentChange(nextColor)
-                            }
-                        )
-                    }
+                    CustomAccentPickerCard(
+                        selectedColorInt = localAccentColor,
+                        onAccentChange = onAccentChange
+                    )
                 }
 
                 if (hasChanges) {
                     WallHairlineDivider()
                     WallPrimaryPillButton(
-                        text = "Save and restart",
-                        icon = Icons.Outlined.Refresh,
-                        onClick = onSaveAndRestart,
+                        text = "Apply theme",
+                        icon = Icons.Outlined.CheckCircle,
+                        onClick = onSaveTheme,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CustomAccentPickerCard(
+    selectedColorInt: Int,
+    onAccentChange: (Int) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val hsvTmp = remember { FloatArray(3) }
+    var hueValue by remember { mutableFloatStateOf(0f) }
+    var saturationValue by remember { mutableFloatStateOf(0f) }
+    var brightnessValue by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(selectedColorInt) {
+        android.graphics.Color.colorToHSV(selectedColorInt, hsvTmp)
+        hueValue = hsvTmp[0]
+        saturationValue = hsvTmp[1]
+        brightnessValue = hsvTmp[2]
+    }
+
+    val previewColor = remember(selectedColorInt) { Color(selectedColorInt) }
+    val previewLuminance = remember(previewColor) { previewColor.luminance() }
+    val hexText = remember(selectedColorInt) { String.format("#%06X", 0xFFFFFF and selectedColorInt) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Custom accent",
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.textSecondary
+        )
+
+        Surface(
+            shape = RoundedCornerShape(WallRadius.control),
+            color = previewColor,
+            border = BorderStroke(1.dp, tokens.borderStrong),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = hexText,
+                    style = MaterialTheme.typography.titleSmall.tabular.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (previewLuminance > 0.5f) Color.Black else Color.White
+                )
+            }
+        }
+
+        ColorChannelSlider(
+            label = "Hue",
+            valueText = "${hueValue.roundToInt()}°",
+            value = hueValue,
+            range = 0f..360f,
+            thumbAndTrackColor = Color.hsv(hueValue, 0.7f, 0.85f),
+            onValueChange = {
+                hueValue = it
+                hsvTmp[0] = it
+                hsvTmp[1] = saturationValue
+                hsvTmp[2] = brightnessValue
+                onAccentChange(android.graphics.Color.HSVToColor(hsvTmp))
+            }
+        )
+
+        ColorChannelSlider(
+            label = "Saturation",
+            valueText = "${(saturationValue * 100).roundToInt()}%",
+            value = saturationValue,
+            range = 0f..1f,
+            thumbAndTrackColor = Color.hsv(hueValue, saturationValue, 0.85f),
+            onValueChange = {
+                saturationValue = it
+                hsvTmp[0] = hueValue
+                hsvTmp[1] = it
+                hsvTmp[2] = brightnessValue
+                onAccentChange(android.graphics.Color.HSVToColor(hsvTmp))
+            }
+        )
+
+        ColorChannelSlider(
+            label = "Brightness",
+            valueText = "${(brightnessValue * 100).roundToInt()}%",
+            value = brightnessValue,
+            range = 0f..1f,
+            thumbAndTrackColor = previewColor,
+            onValueChange = {
+                brightnessValue = it
+                hsvTmp[0] = hueValue
+                hsvTmp[1] = saturationValue
+                hsvTmp[2] = it
+                onAccentChange(android.graphics.Color.HSVToColor(hsvTmp))
+            }
+        )
     }
 }
 
@@ -1196,7 +1545,7 @@ private fun CreatorSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ConnectChipButton(
-                        icon = getGithubIcon(tokens.textPrimary),
+                        icon = GithubIcon,
                         label = "GitHub",
                         onClick = onOpenGithub,
                         modifier = Modifier.defaultMinSize(minWidth = 96.dp)
@@ -1280,7 +1629,6 @@ private fun DeveloperApiSection(onOpenDocs: () -> Unit) {
 
 @Composable
 private fun LegalSection() {
-    val tokens = WallTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WallSectionHeading(title = "Legal and privacy")
 
@@ -1465,25 +1813,15 @@ private fun isTodayBirthday(birthMonth: Int, birthDay: Int): Boolean {
     return today.get(Calendar.MONTH) == (birthMonth - 1) && today.get(Calendar.DAY_OF_MONTH) == birthDay
 }
 
-private fun restartApp(context: Context) {
-    val packageManager = context.packageManager
-    val intent = packageManager.getLaunchIntentForPackage(context.packageName)
-    if (intent != null) {
-        val mainIntent = Intent.makeRestartActivityTask(intent.component)
-        context.startActivity(mainIntent)
-        Runtime.getRuntime().exit(0)
-    }
-}
-
-private fun getGithubIcon(color: Color): ImageVector {
-    return ImageVector.Builder(
+private val GithubIcon: ImageVector by lazy {
+    ImageVector.Builder(
         name = "Github",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
         viewportHeight = 24f
     ).path(
-        fill = SolidColor(color),
+        fill = SolidColor(Color.Black),
         pathFillType = PathFillType.NonZero
     ) {
         moveTo(12f, 2f)

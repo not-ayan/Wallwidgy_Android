@@ -4,9 +4,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,18 +40,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,8 +74,6 @@ data class WallLayoutInfo(
     val heightDp: Dp,
     val sizeClass: WallSizeClass
 ) {
-    val isCompact: Boolean get() = sizeClass == WallSizeClass.Compact
-    val isMedium: Boolean get() = sizeClass == WallSizeClass.Medium
     val isExpanded: Boolean get() = sizeClass == WallSizeClass.Expanded
     val isWide: Boolean get() = sizeClass != WallSizeClass.Compact
 
@@ -127,49 +118,10 @@ fun rememberWallLayout(): WallLayoutInfo {
 }
 
 @Composable
-fun ArchitecturalGridBackground(
-    modifier: Modifier = Modifier,
-    gridSpacing: Dp = 44.dp
-) {
-    val gridColor = WallTheme.tokens.gridLine
-    val colorArgb = gridColor.toArgb()
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val cellPx = gridSpacing.toPx().toInt().coerceAtLeast(16)
-                val tile = android.graphics.Bitmap.createBitmap(
-                    cellPx,
-                    cellPx,
-                    android.graphics.Bitmap.Config.ARGB_8888
-                )
-                val canvas = android.graphics.Canvas(tile)
-                val paint = android.graphics.Paint().apply {
-                    color = colorArgb
-                    strokeWidth = 1f
-                    isAntiAlias = false
-                }
-                canvas.drawLine(cellPx - 1f, 0f, cellPx - 1f, cellPx.toFloat(), paint)
-                canvas.drawLine(0f, cellPx - 1f, cellPx.toFloat(), cellPx - 1f, paint)
-                val shader = android.graphics.BitmapShader(
-                    tile,
-                    android.graphics.Shader.TileMode.REPEAT,
-                    android.graphics.Shader.TileMode.REPEAT
-                )
-                val brush = ShaderBrush(shader)
-                onDrawBehind {
-                    drawRect(brush = brush)
-                }
-            }
-    )
-}
-
-@Composable
 fun WallScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    isBrandTitle: Boolean = false,
     horizontalPadding: Dp = 16.dp,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
@@ -194,19 +146,11 @@ fun WallScreenHeader(
             ) {
                 Text(
                     text = title,
-                    style = if (isBrandTitle) {
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.sp
-                        )
-                    } else {
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.3).sp
-                        )
-                    },
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
+                    ),
                     color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -254,49 +198,6 @@ fun WallHairlineCard(
 }
 
 @Composable
-fun WallDashedActionCard(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    borderColor: Color = WallTheme.tokens.borderStrong,
-    content: @Composable () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 160, easing = WallEase),
-        label = "dashed_press"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .drawBehind {
-                val stroke = Stroke(
-                    width = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                )
-                drawRoundRect(
-                    color = borderColor,
-                    cornerRadius = CornerRadius(WallRadius.control.toPx(), WallRadius.control.toPx()),
-                    style = stroke
-                )
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
 fun WallSectionHeading(
     title: String,
     modifier: Modifier = Modifier,
@@ -333,12 +234,14 @@ fun WallHairlineDivider(modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WallCircleIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     size: Dp = 40.dp,
     containerColor: Color = WallTheme.tokens.control,
     iconTint: Color = WallTheme.tokens.textPrimary,
@@ -352,17 +255,22 @@ fun WallCircleIconButton(
         label = "circle_press"
     )
     Surface(
-        onClick = onClick,
         shape = CircleShape,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        interactionSource = interactionSource,
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .clip(CircleShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -381,8 +289,7 @@ fun WallPrimaryPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    enabled: Boolean = true,
-    useAccentFill: Boolean = false
+    enabled: Boolean = true
 ) {
     val tokens = WallTheme.tokens
     val interactionSource = remember { MutableInteractionSource() }
@@ -392,16 +299,14 @@ fun WallPrimaryPillButton(
         animationSpec = tween(durationMillis = 160, easing = WallEase),
         label = "primary_press"
     )
-    val bg = if (useAccentFill) tokens.accent else tokens.highContrastCta
-    val fg = if (useAccentFill) tokens.onAccent else tokens.onHighContrastCta
 
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(WallRadius.pill),
         colors = ButtonDefaults.buttonColors(
-            containerColor = bg,
-            contentColor = fg,
+            containerColor = tokens.highContrastCta,
+            contentColor = tokens.onHighContrastCta,
             disabledContainerColor = tokens.control,
             disabledContentColor = tokens.textSecondary
         ),

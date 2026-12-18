@@ -1,0 +1,685 @@
+package com.notayan.wallwidgy.ui.components
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.notayan.wallwidgy.data.Wallpaper
+import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.ui.icons.Category
+import com.notayan.wallwidgy.ui.icons.DesktopWindows
+import com.notayan.wallwidgy.ui.icons.Image
+import com.notayan.wallwidgy.ui.icons.ImageSearch
+import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
+import com.notayan.wallwidgy.ui.theme.WallTheme
+import com.notayan.wallwidgy.ui.theme.tabular
+import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private val CURATED_SEARCH_TAGS = listOf(
+    "Minimalist",
+    "Anime",
+    "Nature",
+    "AMOLED",
+    "Abstract",
+    "Dark",
+    "Cars",
+    "Art"
+)
+
+internal fun filterInteractiveWallpapers(
+    wallpapers: List<Wallpaper>,
+    query: String,
+    platformFilter: String?,
+    activeTag: String?
+): List<Wallpaper> {
+    if (wallpapers.isEmpty()) return emptyList()
+    val trimmed = query.trim()
+    val combinedQuery = when {
+        !activeTag.isNullOrBlank() && trimmed.isNotBlank() -> "$trimmed $activeTag"
+        !activeTag.isNullOrBlank() -> activeTag
+        else -> trimmed
+    }
+    val terms = combinedQuery
+        .lowercase(Locale.US)
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+
+    return wallpapers.filter { wp ->
+        if (!platformFilter.isNullOrBlank() && !wp.orientation.equals(platformFilter, ignoreCase = true)) {
+            return@filter false
+        }
+        if (terms.isEmpty()) return@filter true
+        val meta = wp.data
+        terms.all { term ->
+            wp.fileName.contains(term, ignoreCase = true) ||
+                wp.category.contains(term, ignoreCase = true) ||
+                wp.resolution.contains(term, ignoreCase = true) ||
+                wp.orientation.contains(term, ignoreCase = true) ||
+                meta?.title?.contains(term, ignoreCase = true) == true ||
+                meta?.series?.contains(term, ignoreCase = true) == true ||
+                meta?.artStyle?.contains(term, ignoreCase = true) == true ||
+                meta?.mood?.contains(term, ignoreCase = true) == true ||
+                meta?.colorPalette?.contains(term, ignoreCase = true) == true ||
+                meta?.sceneDescription?.contains(term, ignoreCase = true) == true ||
+                meta?.tags?.any { it.contains(term, ignoreCase = true) } == true ||
+                meta?.primaryColors?.any { it.contains(term, ignoreCase = true) } == true ||
+                meta?.characterNames?.any { it.contains(term, ignoreCase = true) } == true
+        }
+    }
+}
+
+@Composable
+fun InteractiveSearchModal(
+    visible: Boolean,
+    viewModel: WallpaperViewModel,
+    onDismiss: () -> Unit,
+    onSelectWallpaper: (Wallpaper) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+
+    BackHandler(enabled = visible) {
+        focusManager.clearFocus()
+        onDismiss()
+    }
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var platformFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var isGridView by rememberSaveable { mutableStateOf(false) }
+
+    val allWallpapers by viewModel.allWallpapers.collectAsState()
+    val favorites by viewModel.favorites.collectAsState()
+
+    val counts = remember(allWallpapers) {
+        var desktop = 0
+        for (wp in allWallpapers) {
+            if (wp.orientation.equals("Desktop", ignoreCase = true)) desktop++
+        }
+        Triple(allWallpapers.size, desktop, allWallpapers.size - desktop)
+    }
+
+    var results by remember {
+        mutableStateOf(
+            if (visible) {
+                filterInteractiveWallpapers(allWallpapers, query, platformFilter, activeTag)
+            } else {
+                emptyList()
+            }
+        )
+    }
+
+    LaunchedEffect(allWallpapers, query, platformFilter, activeTag, visible) {
+        if (!visible) return@LaunchedEffect
+        results = withContext(Dispatchers.Default) {
+            filterInteractiveWallpapers(allWallpapers, query, platformFilter, activeTag)
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(visible) {
+        if (visible && query.isEmpty() && activeTag == null) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180, easing = WallEase)),
+        exit = fadeOut(tween(140, easing = WallEase))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.72f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        focusManager.clearFocus()
+                        onDismiss()
+                    }
+                )
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(200, easing = WallEase)) +
+                    scaleIn(tween(220, easing = WallEase), initialScale = 0.96f),
+                exit = fadeOut(tween(140, easing = WallEase)) +
+                    scaleOut(tween(150, easing = WallEase), targetScale = 0.97f)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = tokens.card.copy(alpha = 0.98f),
+                    border = BorderStroke(1.dp, tokens.borderStrong),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .fillMaxHeight(0.86f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Top search input bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp)
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "Start searching...",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = tokens.textSecondary.copy(alpha = 0.65f),
+                                        maxLines = 1
+                                    )
+                                }
+                                BasicTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = tokens.textPrimary
+                                    ),
+                                    cursorBrush = SolidColor(tokens.accent),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = { focusManager.clearFocus() }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                )
+                            }
+
+                            if (query.isNotEmpty() || activeTag != null) {
+                                IconButton(
+                                    onClick = {
+                                        query = ""
+                                        activeTag = null
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Clear search",
+                                        tint = tokens.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { isGridView = !isGridView },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.Outlined.Category else Icons.Outlined.Image,
+                                    contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                                    tint = if (isGridView) tokens.accent else tokens.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onDismiss()
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Close search",
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        WallHairlineDivider()
+
+                        // Filter pills row: All (N), Desktop (N), Mobile (N), and curated tags
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tokens.bg.copy(alpha = 0.45f)),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item(key = "all") {
+                                SearchFilterChip(
+                                    label = "All",
+                                    count = counts.first,
+                                    selected = platformFilter == null && activeTag == null,
+                                    onClick = {
+                                        platformFilter = null
+                                        activeTag = null
+                                    }
+                                )
+                            }
+                            item(key = "desktop") {
+                                SearchFilterChip(
+                                    label = "Desktop",
+                                    count = counts.second,
+                                    icon = Icons.Outlined.DesktopWindows,
+                                    selected = platformFilter == "Desktop",
+                                    onClick = {
+                                        platformFilter = if (platformFilter == "Desktop") null else "Desktop"
+                                    }
+                                )
+                            }
+                            item(key = "mobile") {
+                                SearchFilterChip(
+                                    label = "Mobile",
+                                    count = counts.third,
+                                    icon = Icons.Outlined.StayCurrentPortrait,
+                                    selected = platformFilter == "Mobile",
+                                    onClick = {
+                                        platformFilter = if (platformFilter == "Mobile") null else "Mobile"
+                                    }
+                                )
+                            }
+                            items(CURATED_SEARCH_TAGS, key = { it }) { tag ->
+                                val selected = activeTag.equals(tag, ignoreCase = true)
+                                SearchFilterChip(
+                                    label = tag,
+                                    selected = selected,
+                                    onClick = {
+                                        activeTag = if (selected) null else tag
+                                    }
+                                )
+                            }
+                        }
+
+                        WallHairlineDivider()
+
+                        // Results header
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "WALLPAPERS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textSecondary
+                            )
+                            Text(
+                                text = "${results.size} found",
+                                style = MaterialTheme.typography.labelSmall.tabular,
+                                color = tokens.textSecondary
+                            )
+                        }
+
+                        if (results.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                WallEmptyState(
+                                    icon = Icons.Outlined.ImageSearch,
+                                    title = "No matches found",
+                                    message = "Try another keyword, tag, or device orientation.",
+                                    actionLabel = if (query.isNotEmpty() || activeTag != null || platformFilter != null) "Clear filters" else null,
+                                    onAction = {
+                                        query = ""
+                                        activeTag = null
+                                        platformFilter = null
+                                    }
+                                )
+                            }
+                        } else if (isGridView) {
+                            LazyVerticalGrid(
+                                state = gridState,
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(
+                                    items = results,
+                                    key = { it.fileName }
+                                ) { wallpaper ->
+                                    SearchGridTile(
+                                        wallpaper = wallpaper,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSelectWallpaper(wallpaper)
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                items(
+                                    items = results,
+                                    key = { it.fileName }
+                                ) { wallpaper ->
+                                    SearchResultRow(
+                                        wallpaper = wallpaper,
+                                        isFavorite = favorites.contains(wallpaper.fileName),
+                                        onToggleFavorite = { viewModel.toggleFavorite(wallpaper) },
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSelectWallpaper(wallpaper)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    count: Int? = null,
+    icon: ImageVector? = null
+) {
+    val tokens = WallTheme.tokens
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(WallRadius.pill),
+        color = if (selected) tokens.highContrastCta else tokens.control,
+        border = BorderStroke(1.dp, if (selected) tokens.highContrastCta else tokens.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) tokens.onHighContrastCta else tokens.textSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) tokens.onHighContrastCta else tokens.textSecondary
+            )
+            if (count != null && count > 0) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall.tabular,
+                    color = if (selected) tokens.onHighContrastCta.copy(alpha = 0.78f) else tokens.textSecondary.copy(alpha = 0.75f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    wallpaper: Wallpaper,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val context = LocalContext.current
+    val title = remember(wallpaper.fileName, wallpaper.data?.title) {
+        wallpaper.data?.title?.takeIf { it.isNotBlank() }
+            ?: wallpaper.fileName.substringBeforeLast('.')
+    }
+    val subtitle = remember(wallpaper.resolution, wallpaper.orientation, wallpaper.category) {
+        listOfNotNull(
+            wallpaper.resolution.takeIf { it.isNotBlank() },
+            wallpaper.orientation.takeIf { it.isNotBlank() },
+            wallpaper.category.takeIf { it.isNotBlank() }
+        ).joinToString(" · ")
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val imageRequest = remember(wallpaper.cacheUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(wallpaper.cacheUrl)
+                    .size(160, 160)
+                    .precision(Precision.INEXACT)
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.control)
+                    .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                    tint = if (isFavorite) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchGridTile(
+    wallpaper: Wallpaper,
+    onClick: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val context = LocalContext.current
+    val title = remember(wallpaper.fileName, wallpaper.data?.title) {
+        wallpaper.data?.title?.takeIf { it.isNotBlank() }
+            ?: wallpaper.fileName.substringBeforeLast('.')
+    }
+    val imageRequest = remember(wallpaper.cacheUrl, context) {
+        ImageRequest.Builder(context)
+            .data(wallpaper.cacheUrl)
+            .size(360, 480)
+            .precision(Precision.INEXACT)
+            .bitmapConfig(Bitmap.Config.RGB_565)
+            .crossfade(false)
+            .build()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.75f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.control)
+            .border(1.dp, tokens.border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        AsyncImage(
+            model = imageRequest,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

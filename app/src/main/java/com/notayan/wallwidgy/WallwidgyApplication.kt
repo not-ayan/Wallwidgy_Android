@@ -1,6 +1,9 @@
 package com.notayan.wallwidgy
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
+import android.os.Build
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -18,22 +21,29 @@ class WallwidgyApplication : Application(), Configuration.Provider, ImageLoaderF
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
-    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
-        .okHttpClient { NetworkModule.okHttpClient.newBuilder().cache(null).build() }
-        .memoryCache {
-            MemoryCache.Builder(this)
-                .maxSizePercent(0.28)
-                .build()
-        }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(cacheDir.resolve("coil_cache"))
-                .maxSizeBytes(150L * 1024L * 1024L)
-                .build()
-        }
-        .bitmapFactoryMaxParallelism(2)
-        .respectCacheHeaders(false)
-        .allowRgb565(true)
-        .crossfade(false)
-        .build()
+    override fun newImageLoader(): ImageLoader {
+        val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isLowRamDevice = activityManager?.isLowRamDevice == true ||
+            Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L
+
+        return ImageLoader.Builder(this)
+            .okHttpClient { NetworkModule.okHttpClient.newBuilder().cache(null).build() }
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(if (isLowRamDevice) 0.16 else 0.22)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("coil_cache"))
+                    .maxSizeBytes(if (isLowRamDevice) 96L * 1024L * 1024L else 150L * 1024L * 1024L)
+                    .build()
+            }
+            .bitmapFactoryMaxParallelism(if (isLowRamDevice) 2 else 3)
+            .respectCacheHeaders(false)
+            .allowHardware(!isLowRamDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            .allowRgb565(true)
+            .crossfade(false)
+            .build()
+    }
 }

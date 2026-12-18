@@ -48,6 +48,11 @@ class FavoritesRepository(val context: Context) {
     private val ROTATION_LAST_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_file")
     private val ROTATION_LAST_LOCK_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_lock_file")
     private val SEMANTIC_SEARCH_ENABLED_KEY = booleanPreferencesKey("semantic_search_enabled")
+    private val HERO_HEADER_ENABLED_KEY = booleanPreferencesKey("hero_header_enabled")
+    private val AUTO_HD_LOAD_ENABLED_KEY = booleanPreferencesKey("auto_hd_load_enabled")
+    private val SETTINGS_HINT_SEEN_KEY = booleanPreferencesKey("settings_hint_seen")
+    private val SKIPPED_UPDATE_VERSION_KEY = androidx.datastore.preferences.core.stringPreferencesKey("skipped_update_version")
+    private val DOH_MODE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("doh_mode")
 
     val favorites: Flow<Set<String>> = context.dataStore.data
         .map { preferences ->
@@ -147,6 +152,36 @@ class FavoritesRepository(val context: Context) {
         }
         .distinctUntilChanged()
 
+    val heroHeaderEnabled: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[HERO_HEADER_ENABLED_KEY] ?: true
+        }
+        .distinctUntilChanged()
+
+    val autoHdLoadEnabled: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[AUTO_HD_LOAD_ENABLED_KEY] ?: true
+        }
+        .distinctUntilChanged()
+
+    val settingsHintSeen: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[SETTINGS_HINT_SEEN_KEY] ?: false
+        }
+        .distinctUntilChanged()
+
+    val skippedUpdateVersion: Flow<String?> = context.dataStore.data
+        .map { preferences ->
+            preferences[SKIPPED_UPDATE_VERSION_KEY]
+        }
+        .distinctUntilChanged()
+
+    val dohMode: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[DOH_MODE_KEY] ?: "auto"
+        }
+        .distinctUntilChanged()
+
     suspend fun toggleFavorite(fileName: String) {
         context.dataStore.edit { preferences ->
             val current = preferences[FAVORITES_KEY] ?: emptySet()
@@ -165,63 +200,11 @@ class FavoritesRepository(val context: Context) {
         }
     }
 
-    suspend fun isFavorite(fileName: String): Boolean {
-        var isFav = false
-        context.dataStore.edit { preferences ->
-            val current = preferences[FAVORITES_KEY] ?: emptySet()
-            isFav = current.contains(fileName)
-        }
-        return isFav
-    }
-
-    suspend fun setDefaultIndexEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[DEFAULT_INDEX_ENABLED_KEY] = enabled
-        }
-    }
-
-    suspend fun addCustomIndex(url: String) {
-        context.dataStore.edit { preferences ->
-            val current = preferences[CUSTOM_INDICES_KEY] ?: emptySet()
-            preferences[CUSTOM_INDICES_KEY] = current + url
-            
-            // Auto-enable newly added index
-            val currentEnabled = preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet()
-            preferences[ENABLED_CUSTOM_INDICES_KEY] = currentEnabled + url
-        }
-    }
-
-    suspend fun removeCustomIndex(url: String) {
-        context.dataStore.edit { preferences ->
-            val current = preferences[CUSTOM_INDICES_KEY] ?: emptySet()
-            val newCustom = current - url
-            preferences[CUSTOM_INDICES_KEY] = newCustom
-            
-            val currentEnabled = preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet()
-            preferences[ENABLED_CUSTOM_INDICES_KEY] = currentEnabled - url
-
-            if (newCustom.isEmpty()) {
-                preferences[DEFAULT_INDEX_ENABLED_KEY] = true
-            }
-        }
-    }
-
     suspend fun saveIndexSettings(defaultEnabled: Boolean, custom: Set<String>, enabledCustom: Set<String>) {
         context.dataStore.edit { preferences ->
             preferences[DEFAULT_INDEX_ENABLED_KEY] = defaultEnabled
             preferences[CUSTOM_INDICES_KEY] = custom
             preferences[ENABLED_CUSTOM_INDICES_KEY] = enabledCustom
-        }
-    }
-
-    suspend fun toggleCustomIndexEnabled(url: String) {
-        context.dataStore.edit { preferences ->
-            val currentEnabled = preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet()
-            if (currentEnabled.contains(url)) {
-                preferences[ENABLED_CUSTOM_INDICES_KEY] = currentEnabled - url
-            } else {
-                preferences[ENABLED_CUSTOM_INDICES_KEY] = currentEnabled + url
-            }
         }
     }
 
@@ -328,6 +311,40 @@ class FavoritesRepository(val context: Context) {
     suspend fun setSemanticSearchEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[SEMANTIC_SEARCH_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setHeroHeaderEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[HERO_HEADER_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setAutoHdLoadEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[AUTO_HD_LOAD_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setSettingsHintSeen(seen: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[SETTINGS_HINT_SEEN_KEY] = seen
+        }
+    }
+
+    suspend fun setSkippedUpdateVersion(version: String?) {
+        context.dataStore.edit { preferences ->
+            if (version.isNullOrBlank()) {
+                preferences.remove(SKIPPED_UPDATE_VERSION_KEY)
+            } else {
+                preferences[SKIPPED_UPDATE_VERSION_KEY] = version
+            }
+        }
+    }
+
+    suspend fun setDohMode(mode: String) {
+        context.dataStore.edit { preferences ->
+            preferences[DOH_MODE_KEY] = mode
         }
     }
 }

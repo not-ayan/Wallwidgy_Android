@@ -1,6 +1,7 @@
 package com.notayan.wallwidgy.ui.screens
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.DownloadManager
 import android.app.WallpaperManager
 import android.content.Context
@@ -13,7 +14,6 @@ import android.os.Environment
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,33 +25,26 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,8 +68,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,23 +86,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -120,26 +121,30 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import coil.imageLoader
+import coil.memory.MemoryCache
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
+import coil.size.Scale
 import com.notayan.wallwidgy.data.Wallpaper
-import com.notayan.wallwidgy.ui.icons.Download
-import com.notayan.wallwidgy.ui.icons.HighQuality
-import com.notayan.wallwidgy.ui.icons.OpenInNew
-import com.notayan.wallwidgy.ui.icons.SaveAlt
-import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
-import com.notayan.wallwidgy.ui.icons.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.data.mainUrl
+import com.notayan.wallwidgy.ui.components.VerticalScrollStateScrollbar
+import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
-import com.notayan.wallwidgy.ui.components.WallHairlineCard
 import com.notayan.wallwidgy.ui.components.WallHairlineDivider
 import com.notayan.wallwidgy.ui.components.WallPrimaryPillButton
 import com.notayan.wallwidgy.ui.components.WallRadius
 import com.notayan.wallwidgy.ui.components.WallSectionHeading
 import com.notayan.wallwidgy.ui.components.WallpaperEditor
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
+import com.notayan.wallwidgy.ui.icons.Download
+import com.notayan.wallwidgy.ui.icons.HighQuality
+import com.notayan.wallwidgy.ui.icons.OpenInNew
+import com.notayan.wallwidgy.ui.icons.SaveAlt
+import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
+import com.notayan.wallwidgy.ui.icons.Wallpaper
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.UiState
@@ -149,8 +154,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WallpaperDetailScreen(
     wallpaper: Wallpaper,
@@ -160,14 +165,24 @@ fun WallpaperDetailScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val tokens = WallTheme.tokens
     val layout = rememberWallLayout()
 
     val favorites by viewModel.favorites.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
-    val wallpapers = remember(uiState) {
+    val feedState by viewModel.feedState.collectAsState()
+    val autoHdLoadEnabled by viewModel.autoHdLoadEnabled.collectAsState()
+    val allWallpapers = remember(uiState) {
         (uiState as? UiState.Success)?.wallpapers ?: emptyList()
+    }
+    val wallpapers = remember(feedState.wallpapers, allWallpapers, wallpaper.fileName) {
+        if (feedState.wallpapers.any { it.fileName == wallpaper.fileName }) {
+            feedState.wallpapers
+        } else {
+            allWallpapers
+        }
     }
 
     var currentIndex by remember(wallpaper, wallpapers) {
@@ -178,9 +193,24 @@ fun WallpaperDetailScreen(
     val currentWallpaper = wallpapers.getOrNull(currentIndex) ?: wallpaper
     val isFavorite = favorites.contains(currentWallpaper.fileName)
     val isDesktop = currentWallpaper.orientation.equals("Desktop", ignoreCase = true)
+    val isLowRamDevice = remember(context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am?.isLowRamDevice == true || Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L
+    }
+    val hdTargetSize = remember(context, isDesktop, isLowRamDevice) {
+        hdTargetSizeFor(context, isDesktop, isLowRamDevice)
+    }
 
     var showSetWallpaperDialog by remember { mutableStateOf(false) }
-    var isHdLoaded by remember { mutableStateOf(false) }
+    var manualHdRequested by remember(currentWallpaper.fileName) { mutableStateOf(false) }
+    var isHdLoaded by remember(currentWallpaper.fileName) { mutableStateOf(false) }
+    var isHdLoading by remember(currentWallpaper.fileName) { mutableStateOf(autoHdLoadEnabled) }
+    var hdLoadFailed by remember(currentWallpaper.fileName) { mutableStateOf(false) }
+    var forcePreviewOnly by remember(currentWallpaper.fileName) { mutableStateOf(false) }
+    var hdRetryToken by remember(currentWallpaper.fileName) { mutableIntStateOf(0) }
+    var previewMemoryKey by remember(currentWallpaper.fileName) { mutableStateOf<MemoryCache.Key?>(null) }
+    var hdMemoryKey by remember(currentWallpaper.fileName) { mutableStateOf<MemoryCache.Key?>(null) }
+
     var isSheetExpanded by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
     var showAllTags by remember { mutableStateOf(false) }
@@ -191,30 +221,73 @@ fun WallpaperDetailScreen(
     var isBitmapLoading by remember { mutableStateOf(false) }
     var editedBitmapToApply by remember { mutableStateOf<Bitmap?>(null) }
 
-    BackHandler(enabled = isSheetExpanded || isEditing || isFullScreen) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val isZoomed by remember { derivedStateOf { scale > 1.05f } }
+    val zoomLabel by remember {
+        derivedStateOf {
+            val tenths = (scale * 10f).roundToInt().coerceAtLeast(10)
+            "${tenths / 10}.${tenths % 10}× · Reset zoom"
+        }
+    }
+    val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 5f)
+        offset = if (scale > 1.05f) offset + offsetChange else Offset.Zero
+    }
+
+    BackHandler(enabled = showSetWallpaperDialog || isEditing || isZoomed || isFullScreen || isSheetExpanded) {
         when {
+            showSetWallpaperDialog -> showSetWallpaperDialog = false
             isEditing -> {
                 isEditing = false
                 baseBitmap = null
+                editedBitmapToApply = null
+            }
+            isZoomed -> {
+                scale = 1f
+                offset = Offset.Zero
             }
             isFullScreen -> isFullScreen = false
             isSheetExpanded -> isSheetExpanded = false
         }
     }
 
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
-        scale = (scale * zoomChange).coerceIn(1f, 5f)
-        offset = if (scale > 1.05f) offset + offsetChange else Offset.Zero
-    }
-
     LaunchedEffect(currentIndex) {
-        isHdLoaded = false
         isSheetExpanded = false
         showAllTags = false
         scale = 1f
         offset = Offset.Zero
+    }
+
+    // Progressively load high-quality original image in the background when enabled (or on manual HD tap)
+    LaunchedEffect(currentWallpaper.mainUrl, hdRetryToken, autoHdLoadEnabled, manualHdRequested, hdTargetSize, isLowRamDevice) {
+        if (!autoHdLoadEnabled && !manualHdRequested) {
+            isHdLoading = false
+            hdLoadFailed = false
+            return@LaunchedEffect
+        }
+        if (isHdLoaded) return@LaunchedEffect
+        hdLoadFailed = false
+        isHdLoading = true
+        hdMemoryKey = null
+        delay(if (manualHdRequested) 0L else 100L)
+        val hdRequest = ImageRequest.Builder(context)
+            .data(currentWallpaper.mainUrl)
+            .size(hdTargetSize)
+            .precision(Precision.INEXACT)
+            .allowRgb565(isLowRamDevice)
+            .build()
+        val result = withContext(Dispatchers.IO) {
+            runCatching { context.imageLoader.execute(hdRequest) }.getOrNull()
+        }
+        if (result is SuccessResult) {
+            hdMemoryKey = result.memoryCacheKey
+            isHdLoaded = true
+            hdLoadFailed = false
+        } else {
+            hdLoadFailed = true
+        }
+        isHdLoading = false
     }
 
     LaunchedEffect(showLikeAnimTrigger) {
@@ -225,7 +298,12 @@ fun WallpaperDetailScreen(
     }
 
     val metaAccentColor = remember(currentWallpaper) {
-        findVibrantColor(currentWallpaper.data?.primaryColors, null)
+        findVibrantColor(currentWallpaper.data?.primaryColors)
+    }
+    val similarWallpapers by produceState(initialValue = emptyList(), key1 = currentWallpaper.fileName) {
+        value = withContext(Dispatchers.Default) {
+            viewModel.getSimilarWallpapers(currentWallpaper)
+        }
     }
     var extractedColor by remember { mutableStateOf<Color?>(null) }
     LaunchedEffect(currentWallpaper.fileName, metaAccentColor) {
@@ -275,7 +353,20 @@ fun WallpaperDetailScreen(
         }
     }
 
-    val imageUrl = if (isHdLoaded) currentWallpaper.mainUrl else currentWallpaper.cacheUrl
+    val showHdActive = isHdLoaded && !forcePreviewOnly
+    val imageUrl = if (showHdActive) currentWallpaper.mainUrl else currentWallpaper.cacheUrl
+    val onToggleHdAction: () -> Unit = {
+        when {
+            isHdLoaded -> forcePreviewOnly = !forcePreviewOnly
+            hdLoadFailed -> hdRetryToken++
+            !autoHdLoadEnabled && !manualHdRequested -> manualHdRequested = true
+        }
+    }
+    val onOpenMenuFromGesture: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (isFullScreen) isFullScreen = false
+        if (!layout.isWide) isSheetExpanded = true
+    }
     val formattedResolution = remember(currentWallpaper.resolution) {
         currentWallpaper.resolution
             .replace("x", " × ", ignoreCase = true)
@@ -283,28 +374,27 @@ fun WallpaperDetailScreen(
             .trim()
             .ifEmpty { if (currentWallpaper.width > 0) "${currentWallpaper.width} × ${currentWallpaper.height}" else "HD" }
     }
+    val realAspectRatio = remember(currentWallpaper.width, currentWallpaper.height, isDesktop) {
+        if (currentWallpaper.width > 0 && currentWallpaper.height > 0) {
+            (currentWallpaper.width.toFloat() / currentWallpaper.height.toFloat()).coerceIn(0.45f, 2.1f)
+        } else {
+            if (isDesktop) 16f / 10f else 9f / 16f
+        }
+    }
 
     val onEditClick: () -> Unit = {
         isEditing = true
         isBitmapLoading = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             try {
-                val loader = context.imageLoader
-                val req = ImageRequest.Builder(context)
-                    .data(currentWallpaper.mainUrl)
-                    .allowHardware(false)
-                    .build()
-                val res = loader.execute(req)
-                if (res is SuccessResult) {
-                    val bmp = (res.drawable as? BitmapDrawable)?.bitmap
-                    withContext(Dispatchers.Main) { baseBitmap = bmp }
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Failed to load HD image: ${e.message}", Toast.LENGTH_SHORT).show()
+                val bmp = loadBoundedOriginalBitmap(context, currentWallpaper.mainUrl)
+                baseBitmap = bmp
+                if (bmp == null) {
+                    isEditing = false
+                    Toast.makeText(context, "Failed to load HD image", Toast.LENGTH_SHORT).show()
                 }
             } finally {
-                withContext(Dispatchers.Main) { isBitmapLoading = false }
+                isBitmapLoading = false
             }
         }
     }
@@ -335,28 +425,39 @@ fun WallpaperDetailScreen(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
+                    val wideStagePadding = remember { PaddingValues(horizontal = 32.dp, vertical = 72.dp) }
                     WallpaperPreviewStage(
                         imageUrl = imageUrl,
-                        isHdLoaded = isHdLoaded,
-                        contentDescription = currentWallpaper.data?.title,
+                        isHdLoaded = showHdActive,
+                        hdTargetSize = hdTargetSize,
+                        preferRgb565 = isLowRamDevice || !showHdActive,
+                        aspectRatio = realAspectRatio,
                         isDesktop = isDesktop,
+                        isEdgeToEdge = false,
+                        showProtectiveScrim = false,
+                        placeholderMemoryKey = previewMemoryKey,
+                        hdMemoryKey = if (showHdActive) hdMemoryKey else null,
+                        onPreviewLoaded = { key -> previewMemoryKey = key },
+                        contentDescription = currentWallpaper.data?.title,
                         isFullScreen = false,
-                        scale = scale,
-                        offset = offset,
+                        stagePadding = wideStagePadding,
+                        scaleProvider = { scale },
+                        offsetProvider = { offset },
                         transformState = transformState,
                         showLikeAnimTrigger = showLikeAnimTrigger,
                         likeTint = displayAccentColor,
-                        canSwipe = wallpapers.size > 1 && scale <= 1.05f,
+                        canSwipe = wallpapers.size > 1 && !isZoomed,
                         onPrev = goPrev,
                         onNext = goNext,
+                        onSwipeUp = null,
+                        onSwipeDown = null,
                         onDoubleTap = {
                             if (!isFavorite) viewModel.toggleFavorite(currentWallpaper)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showLikeAnimTrigger = true
                         },
                         onTap = { isFullScreen = true },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp, vertical = 72.dp)
+                        modifier = Modifier.fillMaxSize()
                     )
 
                     // Top Floating Controls on Left Pane
@@ -376,9 +477,11 @@ fun WallpaperDetailScreen(
 
                         ResolutionPill(
                             resolution = formattedResolution,
-                            isHdLoaded = isHdLoaded,
+                            isHdLoaded = showHdActive,
+                            isHdLoading = isHdLoading,
+                            hdLoadFailed = hdLoadFailed,
                             accentColor = displayAccentColor,
-                            onToggleHd = { isHdLoaded = !isHdLoaded }
+                            onToggleHd = onToggleHdAction
                         )
 
                         if (wallpapers.size > 1) {
@@ -415,28 +518,32 @@ fun WallpaperDetailScreen(
                         .fillMaxHeight()
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .statusBarsPadding()
-                                .padding(horizontal = 24.dp, vertical = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
-                        ) {
-                            WallpaperEditorialDetailsContent(
-                                currentWallpaper = currentWallpaper,
-                                viewModel = viewModel,
-                                context = context,
-                                displayAccentColor = displayAccentColor,
-                                showAllTags = showAllTags,
-                                onToggleAllTags = { showAllTags = !showAllTags },
-                                onTagClick = { tag ->
-                                    viewModel.setSearchQuery(tag)
-                                    viewModel.clearCategories()
-                                    onBack()
-                                },
-                                onNavigateToWallpaper = onNavigateToWallpaper
-                            )
+                        val wideScrollState = rememberScrollState()
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(wideScrollState)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                WallpaperEditorialDetailsContent(
+                                    currentWallpaper = currentWallpaper,
+                                    context = context,
+                                    displayAccentColor = displayAccentColor,
+                                    showAllTags = showAllTags,
+                                    similarWallpapers = similarWallpapers,
+                                    onToggleAllTags = { showAllTags = !showAllTags },
+                                    onTagClick = { tag ->
+                                        viewModel.setSearchQuery(tag)
+                                        viewModel.clearCategories()
+                                        onBack()
+                                    },
+                                    onNavigateToWallpaper = onNavigateToWallpaper
+                                )
+                            }
+                            VerticalScrollStateScrollbar(scrollState = wideScrollState)
                         }
 
                         WallHairlineDivider()
@@ -444,11 +551,12 @@ fun WallpaperDetailScreen(
                         DetailActionBar(
                             isFavorite = isFavorite,
                             accentColor = displayAccentColor,
-                            showExpandToggle = false,
-                            isExpanded = false,
-                            onToggleExpand = {},
+                            showFavoriteButton = true,
                             onEdit = onEditClick,
-                            onFavorite = { viewModel.toggleFavorite(currentWallpaper) },
+                            onFavorite = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleFavorite(currentWallpaper)
+                            },
                             onShare = { shareWallpaper(context, currentWallpaper) },
                             onDownload = { downloadWallpaper(context, currentWallpaper) },
                             onApply = { showSetWallpaperDialog = true },
@@ -462,37 +570,42 @@ fun WallpaperDetailScreen(
             }
         } else {
             // Compact phone view (or full-screen lightbox across any device)
-            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val collapsedDockHeight = 140.dp
-            val expandedDockHeight = (layout.heightDp * 0.78f)
-                .coerceIn(360.dp, 620.dp)
-                .coerceAtMost(layout.heightDp - 72.dp)
-
-            val controlsAlpha by animateFloatAsState(
-                targetValue = if (isFullScreen) 0f else 1f,
-                animationSpec = tween(durationMillis = 220, easing = WallEase),
-                label = "controls_alpha"
-            )
-
-            val bottomReserved = if (isFullScreen) 0.dp else collapsedDockHeight + navBottom + 24.dp
-            val topReserved = if (isFullScreen) 0.dp else 80.dp
+            val expandedDockHeight = (layout.heightDp * 0.80f)
+                .coerceIn(380.dp, 660.dp)
+                .coerceAtMost(layout.heightDp - 56.dp)
+            val isEdgeToEdgePreview = !isDesktop || isFullScreen
+            val compactStagePadding = remember(isEdgeToEdgePreview) {
+                if (isEdgeToEdgePreview) PaddingValues(0.dp) else PaddingValues(horizontal = 16.dp, vertical = 88.dp)
+            }
 
             WallpaperPreviewStage(
                 imageUrl = imageUrl,
-                isHdLoaded = isHdLoaded,
-                contentDescription = currentWallpaper.data?.title,
+                isHdLoaded = showHdActive,
+                hdTargetSize = hdTargetSize,
+                preferRgb565 = isLowRamDevice || !showHdActive,
+                aspectRatio = realAspectRatio,
                 isDesktop = isDesktop,
+                isEdgeToEdge = isEdgeToEdgePreview,
+                showProtectiveScrim = !isFullScreen && !isDesktop,
+                placeholderMemoryKey = previewMemoryKey,
+                hdMemoryKey = if (showHdActive) hdMemoryKey else null,
+                onPreviewLoaded = { key -> previewMemoryKey = key },
+                contentDescription = currentWallpaper.data?.title,
                 isFullScreen = isFullScreen,
-                scale = scale,
-                offset = offset,
+                stagePadding = compactStagePadding,
+                scaleProvider = { scale },
+                offsetProvider = { offset },
                 transformState = transformState,
                 showLikeAnimTrigger = showLikeAnimTrigger,
                 likeTint = displayAccentColor,
-                canSwipe = wallpapers.size > 1 && !isFullScreen && !isSheetExpanded && scale <= 1.05f,
+                canSwipe = wallpapers.size > 1 && !isFullScreen && !isSheetExpanded && !isZoomed,
                 onPrev = goPrev,
                 onNext = goNext,
+                onSwipeUp = if (!isSheetExpanded) onOpenMenuFromGesture else null,
+                onSwipeDown = if (isSheetExpanded) ({ isSheetExpanded = false }) else null,
                 onDoubleTap = {
                     if (!isFavorite) viewModel.toggleFavorite(currentWallpaper)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     showLikeAnimTrigger = true
                 },
                 onTap = {
@@ -502,25 +615,22 @@ fun WallpaperDetailScreen(
                         isFullScreen = !isFullScreen
                     }
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = if (isFullScreen) 0.dp else 20.dp,
-                        end = if (isFullScreen) 0.dp else 20.dp,
-                        top = topReserved,
-                        bottom = bottomReserved
-                    )
+                modifier = Modifier.fillMaxSize()
             )
 
-            // Floating Top Controls
-            if (controlsAlpha > 0.02f) {
+            // Floating Top Controls (fade smoothly away in fullscreen or when sheet covers viewport)
+            AnimatedVisibility(
+                visible = !isFullScreen && !isSheetExpanded,
+                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(200, easing = WallEase)) { -it / 3 },
+                exit = fadeOut(tween(140, easing = WallEase)) + slideOutVertically(tween(160, easing = WallEase)) { -it / 3 },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .graphicsLayer { alpha = controlsAlpha },
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -532,75 +642,156 @@ fun WallpaperDetailScreen(
 
                     ResolutionPill(
                         resolution = formattedResolution,
-                        isHdLoaded = isHdLoaded,
+                        isHdLoaded = showHdActive,
+                        isHdLoading = isHdLoading,
+                        hdLoadFailed = hdLoadFailed,
                         accentColor = displayAccentColor,
-                        onToggleHd = { isHdLoaded = !isHdLoaded }
+                        onToggleHd = onToggleHdAction
                     )
 
                     FloatingDetailIconButton(
                         icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Favorite",
                         tint = if (isFavorite) displayAccentColor else Color.White,
-                        onClick = { viewModel.toggleFavorite(currentWallpaper) }
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.toggleFavorite(currentWallpaper)
+                        }
                     )
                 }
             }
 
-            // Bottom Floating Editorial Sheet (GPU-only slide/fade, zero per-frame relayout)
-            if (!isFullScreen) {
-                AnimatedVisibility(
-                    visible = !isSheetExpanded,
-                    enter = fadeIn(tween(180, easing = WallEase)),
-                    exit = fadeOut(tween(120, easing = WallEase)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .widthIn(max = 580.dp)
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = collapsedDockHeight)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 12.dp)
+            // Floating Zoom Reset Pill when zoomed in
+            AnimatedVisibility(
+                visible = isZoomed,
+                enter = fadeIn(tween(150, easing = WallEase)) + scaleIn(tween(180, easing = WallEase), initialScale = 0.9f),
+                exit = fadeOut(tween(140, easing = WallEase)) + scaleOut(tween(150, easing = WallEase), targetScale = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (isFullScreen || isSheetExpanded) 16.dp else 64.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        scale = 1f
+                        offset = Offset.Zero
+                    },
+                    shape = RoundedCornerShape(WallRadius.pill),
+                    color = Color(0x9E000000),
+                    border = BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.7f))
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        color = tokens.card,
-                        border = BorderStroke(1.dp, tokens.border),
-                        shadowElevation = 0.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        if (dragAmount.y < -18f) isSheetExpanded = true
+                    Text(
+                        text = zoomLabel,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium.tabular,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            // Dimmed backdrop scrim when expanded menu is open
+            AnimatedVisibility(
+                visible = !isFullScreen && isSheetExpanded,
+                enter = fadeIn(tween(200, easing = WallEase)),
+                exit = fadeOut(tween(160, easing = WallEase)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = { isSheetExpanded = false }
+                        )
+                )
+            }
+
+            // Compact Floating Bottom Dock
+            AnimatedVisibility(
+                visible = !isFullScreen && !isSheetExpanded,
+                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(200, easing = WallEase)) { it / 3 },
+                exit = fadeOut(tween(120, easing = WallEase)) + slideOutVertically(tween(150, easing = WallEase)) { it / 3 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var dockDragY = 0f
+                            detectDragGestures(
+                                onDragStart = { dockDragY = 0f },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dockDragY += dragAmount.y
+                                    if (dockDragY < -36f && !isSheetExpanded) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        isSheetExpanded = true
                                     }
                                 },
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                onDragEnd = { dockDragY = 0f },
+                                onDragCancel = { dockDragY = 0f }
+                            )
+                        }
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = { isSheetExpanded = true }
+                        ),
+                    shape = RoundedCornerShape(26.dp),
+                    color = tokens.card.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, tokens.borderStrong),
+                    shadowElevation = 0.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                modifier = Modifier
+                                    .width(30.dp)
+                                    .height(3.5.dp)
+                                    .clip(RoundedCornerShape(WallRadius.pill))
+                                    .background(tokens.borderStrong)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 12.dp)
-                                ) {
-                                    Text(
-                                        text = getCleanTitle(currentWallpaper),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = tokens.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val metaLine = buildList {
+                                Text(
+                                    text = getCleanTitle(currentWallpaper),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val metaLine = remember(currentWallpaper) {
+                                    buildList {
                                         val author = currentWallpaper.data?.author
                                         if (!author.isNullOrBlank()) add(author)
                                         val cat = currentWallpaper.category.removePrefix("#").trim()
@@ -608,104 +799,194 @@ fun WallpaperDetailScreen(
                                             add(cat.replaceFirstChar { it.titlecase(Locale.getDefault()) })
                                         }
                                     }.joinToString(" · ")
-                                    if (metaLine.isNotEmpty()) {
-                                        Text(
-                                            text = metaLine,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = tokens.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                 }
-
-                                SmallDockIconButton(
-                                    icon = Icons.Outlined.KeyboardArrowUp,
-                                    contentDescription = "Details",
-                                    onClick = { isSheetExpanded = true }
-                                )
+                                if (metaLine.isNotEmpty()) {
+                                    Text(
+                                        text = metaLine,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
-                            DetailActionBar(
-                                isFavorite = isFavorite,
-                                accentColor = displayAccentColor,
-                                showExpandToggle = false,
-                                isExpanded = false,
-                                onToggleExpand = { isSheetExpanded = true },
-                                onEdit = onEditClick,
-                                onFavorite = { viewModel.toggleFavorite(currentWallpaper) },
-                                onShare = { shareWallpaper(context, currentWallpaper) },
-                                onDownload = { downloadWallpaper(context, currentWallpaper) },
-                                onApply = { showSetWallpaperDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Surface(
+                                onClick = { isSheetExpanded = true },
+                                shape = RoundedCornerShape(WallRadius.pill),
+                                color = tokens.control,
+                                border = BorderStroke(1.dp, tokens.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Info",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tokens.textPrimary
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.KeyboardArrowUp,
+                                        contentDescription = "Details",
+                                        tint = tokens.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        DetailActionBar(
+                            isFavorite = isFavorite,
+                            accentColor = displayAccentColor,
+                            showFavoriteButton = false,
+                            onEdit = onEditClick,
+                            onFavorite = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleFavorite(currentWallpaper)
+                            },
+                            onShare = { shareWallpaper(context, currentWallpaper) },
+                            onDownload = { downloadWallpaper(context, currentWallpaper) },
+                            onApply = { showSetWallpaperDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // Expanded Editorial Details Sheet
+            AnimatedVisibility(
+                visible = !isFullScreen && isSheetExpanded,
+                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(240, easing = WallEase)) { it },
+                exit = fadeOut(tween(150, easing = WallEase)) + slideOutVertically(tween(190, easing = WallEase)) { it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .widthIn(max = 580.dp)
+                    .fillMaxWidth()
+                    .height(expandedDockHeight)
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                val sheetScrollState = rememberScrollState()
+                val dismissOnPullNestedConnection = remember(sheetScrollState) {
+                    object : NestedScrollConnection {
+                        private var overscrollPullDown = 0f
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (source == NestedScrollSource.UserInput &&
+                                sheetScrollState.value == 0 &&
+                                available.y > 0f
+                            ) {
+                                overscrollPullDown += available.y
+                                if (overscrollPullDown > 76f) {
+                                    overscrollPullDown = 0f
+                                    isSheetExpanded = false
+                                }
+                            } else if (available.y < 0f) {
+                                overscrollPullDown = 0f
+                            }
+                            return Offset.Zero
                         }
                     }
                 }
 
-                AnimatedVisibility(
-                    visible = isSheetExpanded,
-                    enter = slideInVertically(tween(220, easing = WallEase)) { it },
-                    exit = slideOutVertically(tween(180, easing = WallEase)) { it },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .widthIn(max = 580.dp)
-                        .fillMaxWidth()
-                        .height(expandedDockHeight)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 12.dp)
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = tokens.card,
+                    border = BorderStroke(1.dp, tokens.borderStrong),
+                    shadowElevation = 0.dp
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = RoundedCornerShape(24.dp),
-                        color = tokens.card,
-                        border = BorderStroke(1.dp, tokens.border),
-                        shadowElevation = 0.dp
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .nestedScroll(dismissOnPullNestedConnection)
+                        ) {
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                                    .fillMaxSize()
+                                    .verticalScroll(sheetScrollState)
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = null,
+                                            indication = null,
+                                            onClick = { isSheetExpanded = false }
+                                        )
                                         .pointerInput(Unit) {
-                                            detectDragGestures { change, dragAmount ->
-                                                change.consume()
-                                                if (dragAmount.y > 18f) isSheetExpanded = false
-                                            }
+                                            var headerDragY = 0f
+                                            detectDragGestures(
+                                                onDragStart = { headerDragY = 0f },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    headerDragY += dragAmount.y
+                                                    if (headerDragY > 42f) {
+                                                        isSheetExpanded = false
+                                                    }
+                                                }
+                                            )
                                         },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = getCleanTitle(currentWallpaper),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = tokens.textPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 12.dp)
-                                    )
-                                    SmallDockIconButton(
-                                        icon = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Collapse details",
-                                        onClick = { isSheetExpanded = false }
-                                    )
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(34.dp)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(WallRadius.pill))
+                                                .background(tokens.borderStrong)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = getCleanTitle(currentWallpaper),
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontSize = 21.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = tokens.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            EditorialMetaStrip(
+                                                wallpaper = currentWallpaper,
+                                                accentColor = displayAccentColor
+                                            )
+                                        }
+                                        WallCircleIconButton(
+                                            icon = Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = "Collapse details",
+                                            onClick = { isSheetExpanded = false }
+                                        )
+                                    }
                                 }
 
                                 WallpaperEditorialDetailsContent(
                                     currentWallpaper = currentWallpaper,
-                                    viewModel = viewModel,
                                     context = context,
                                     displayAccentColor = displayAccentColor,
                                     showAllTags = showAllTags,
+                                    similarWallpapers = similarWallpapers,
                                     onToggleAllTags = { showAllTags = !showAllTags },
                                     onTagClick = { tag ->
                                         viewModel.setSearchQuery(tag)
@@ -716,25 +997,27 @@ fun WallpaperDetailScreen(
                                     omitTitleHeader = true
                                 )
                             }
-
-                            WallHairlineDivider()
-
-                            DetailActionBar(
-                                isFavorite = isFavorite,
-                                accentColor = displayAccentColor,
-                                showExpandToggle = false,
-                                isExpanded = true,
-                                onToggleExpand = { isSheetExpanded = false },
-                                onEdit = onEditClick,
-                                onFavorite = { viewModel.toggleFavorite(currentWallpaper) },
-                                onShare = { shareWallpaper(context, currentWallpaper) },
-                                onDownload = { downloadWallpaper(context, currentWallpaper) },
-                                onApply = { showSetWallpaperDialog = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            )
+                            VerticalScrollStateScrollbar(scrollState = sheetScrollState)
                         }
+
+                        WallHairlineDivider()
+
+                        DetailActionBar(
+                            isFavorite = isFavorite,
+                            accentColor = displayAccentColor,
+                            showFavoriteButton = true,
+                            onEdit = onEditClick,
+                            onFavorite = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleFavorite(currentWallpaper)
+                            },
+                            onShare = { shareWallpaper(context, currentWallpaper) },
+                            onDownload = { downloadWallpaper(context, currentWallpaper) },
+                            onApply = { showSetWallpaperDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
                     }
                 }
             }
@@ -892,9 +1175,10 @@ fun WallpaperDetailScreen(
                         .fillMaxSize()
                         .background(tokens.bg)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { },
+                            interactionSource = null,
+                            indication = null,
+                            onClick = {}
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -916,9 +1200,9 @@ fun WallpaperDetailScreen(
                     },
                     onDone = { edited ->
                         editedBitmapToApply = edited
+                        baseBitmap = null
                         showSetWallpaperDialog = true
                     },
-                    isSystemDark = tokens.isDark,
                     accentColor = displayAccentColor
                 )
             }
@@ -926,113 +1210,244 @@ fun WallpaperDetailScreen(
     }
 }
 
+private fun hdTargetSizeFor(context: Context, isDesktop: Boolean, isLowRamDevice: Boolean): Int {
+    val dm = context.resources.displayMetrics
+    val maxScreenPx = maxOf(dm.widthPixels, dm.heightPixels)
+    val cap = when {
+        isLowRamDevice && isDesktop -> 1800
+        isLowRamDevice -> 1600
+        isDesktop -> 2400
+        else -> 2160
+    }
+    return maxScreenPx.coerceIn(1280, cap)
+}
+
 @Composable
 private fun WallpaperPreviewStage(
     imageUrl: String,
     isHdLoaded: Boolean,
-    contentDescription: String?,
+    hdTargetSize: Int,
+    preferRgb565: Boolean,
+    aspectRatio: Float,
     isDesktop: Boolean,
+    isEdgeToEdge: Boolean,
+    showProtectiveScrim: Boolean,
+    placeholderMemoryKey: MemoryCache.Key?,
+    hdMemoryKey: MemoryCache.Key?,
+    onPreviewLoaded: (MemoryCache.Key?) -> Unit,
+    contentDescription: String?,
     isFullScreen: Boolean,
-    scale: Float,
-    offset: Offset,
+    stagePadding: PaddingValues,
+    scaleProvider: () -> Float,
+    offsetProvider: () -> Offset,
     transformState: androidx.compose.foundation.gestures.TransformableState,
     showLikeAnimTrigger: Boolean,
     likeTint: Color,
     canSwipe: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onSwipeUp: (() -> Unit)?,
+    onSwipeDown: (() -> Unit)?,
     onDoubleTap: () -> Unit,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val tokens = WallTheme.tokens
-    val cardAspect = if (isDesktop) 1.6f else 0.56f
-    val corner = if (isFullScreen) 0.dp else WallRadius.card
+    val corner = if (isEdgeToEdge || isFullScreen) 0.dp else WallRadius.card
 
-    BoxWithConstraints(
-        modifier = modifier,
+    val latestCanSwipe by rememberUpdatedState(canSwipe)
+    val latestOnPrev by rememberUpdatedState(onPrev)
+    val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    val latestOnSwipeDown by rememberUpdatedState(onSwipeDown)
+    val latestScaleProvider by rememberUpdatedState(scaleProvider)
+    val latestOffsetProvider by rememberUpdatedState(offsetProvider)
+
+    Box(
+        modifier = modifier
+            .pointerInput(Unit) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalX = 0f
+                    var totalY = 0f
+                    var lockedAxis = 0
+                    var triggeredUp = false
+                    var triggeredDown = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (latestScaleProvider() > 1.05f || event.changes.count { it.pressed } > 1) {
+                            break
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) {
+                            if (lockedAxis == 1 && latestCanSwipe) {
+                                if (totalX > 110f) latestOnPrev()
+                                else if (totalX < -110f) latestOnNext()
+                            } else if (lockedAxis == 2) {
+                                if (!triggeredUp && totalY < -72f) latestOnSwipeUp?.invoke()
+                                else if (!triggeredDown && totalY > 88f) latestOnSwipeDown?.invoke()
+                            }
+                            break
+                        }
+
+                        val delta = change.position - change.previousPosition
+                        totalX += delta.x
+                        totalY += delta.y
+
+                        if (lockedAxis == 0) {
+                            if (kotlin.math.abs(totalX) > touchSlop || kotlin.math.abs(totalY) > touchSlop) {
+                                lockedAxis = if (kotlin.math.abs(totalX) >= kotlin.math.abs(totalY)) 1 else 2
+                            }
+                        }
+
+                        if (lockedAxis == 1 && latestCanSwipe) {
+                            change.consume()
+                        } else if (lockedAxis == 2) {
+                            val hasUp = latestOnSwipeUp != null && totalY < 0f
+                            val hasDown = latestOnSwipeDown != null && totalY > 0f
+                            if (hasUp || hasDown) {
+                                change.consume()
+                                if (!triggeredUp && hasUp && totalY < -72f) {
+                                    triggeredUp = true
+                                    latestOnSwipeUp?.invoke()
+                                } else if (!triggeredDown && hasDown && totalY > 88f) {
+                                    triggeredDown = true
+                                    latestOnSwipeDown?.invoke()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { onDoubleTap() },
+                    onTap = { onTap() }
+                )
+            }
+            .padding(stagePadding),
         contentAlignment = Alignment.Center
     ) {
-        val cardW: Dp
-        val cardH: Dp
-
-        if (isFullScreen) {
-            cardW = maxWidth
-            cardH = maxHeight
-        } else {
-            val usableW = maxWidth
-            val usableH = maxHeight
-            if (usableW / usableH <= cardAspect) {
-                cardW = usableW
-                cardH = usableW / cardAspect
-            } else {
-                cardH = usableH
-                cardW = usableH * cardAspect
-            }
-        }
-
         Box(
-            modifier = Modifier.size(cardW, cardH),
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val maxW = constraints.maxWidth
+                    val maxH = constraints.maxHeight
+                    val targetW: Int
+                    val targetH: Int
+                    if (isEdgeToEdge || isFullScreen || maxH <= 0 || maxW <= 0) {
+                        targetW = maxW
+                        targetH = maxH
+                    } else if (maxW.toFloat() / maxH.toFloat() <= aspectRatio) {
+                        targetW = maxW
+                        targetH = (maxW / aspectRatio).toInt().coerceIn(1, maxH)
+                    } else {
+                        targetH = maxH
+                        targetW = (maxH * aspectRatio).toInt().coerceIn(1, maxW)
+                    }
+                    val placeable = measurable.measure(Constraints.fixed(targetW, targetH))
+                    layout(targetW, targetH) {
+                        placeable.placeRelative(0, 0)
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(corner),
-                color = tokens.card,
-                border = if (isFullScreen) null else BorderStroke(1.dp, tokens.border),
+                color = tokens.bg,
+                border = if (isEdgeToEdge || isFullScreen) null else BorderStroke(1.dp, tokens.border),
                 shadowElevation = 0.dp
             ) {
-                var swipeOffset by remember { mutableFloatStateOf(0f) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .transformable(transformState)
-                        .then(
-                            if (canSwipe) {
-                                Modifier.pointerInput(canSwipe) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { swipeOffset = 0f },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            swipeOffset += dragAmount
-                                        },
-                                        onDragEnd = {
-                                            if (swipeOffset > 120f) onPrev()
-                                            else if (swipeOffset < -120f) onNext()
-                                            swipeOffset = 0f
-                                        }
-                                    )
-                                }
-                            } else Modifier
+                        .transformable(
+                            state = transformState,
+                            canPan = { latestScaleProvider() > 1.02f }
                         )
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = { onDoubleTap() },
-                                onTap = { onTap() }
-                            )
-                        }
+                        .then(
+                            if (showProtectiveScrim) {
+                                Modifier.drawWithCache {
+                                    val topEndY = size.height * 0.22f
+                                    val bottomStartY = size.height * 0.70f
+                                    val topScrim = Brush.verticalGradient(
+                                        0.0f to Color(0x70000000),
+                                        1.0f to Color.Transparent,
+                                        startY = 0f,
+                                        endY = topEndY
+                                    )
+                                    val bottomScrim = Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        1.0f to Color(0x78000000),
+                                        startY = bottomStartY,
+                                        endY = size.height
+                                    )
+                                    onDrawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = topScrim,
+                                            topLeft = Offset.Zero,
+                                            size = Size(size.width, topEndY)
+                                        )
+                                        drawRect(
+                                            brush = bottomScrim,
+                                            topLeft = Offset(0f, bottomStartY),
+                                            size = Size(size.width, size.height - bottomStartY)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
-                    val request = remember(imageUrl, isHdLoaded) {
+                    val activePlaceholder = if (isHdLoaded) placeholderMemoryKey else null
+                    val request = remember(imageUrl, isHdLoaded, activePlaceholder, hdMemoryKey, hdTargetSize, preferRgb565) {
                         ImageRequest.Builder(context)
                             .data(imageUrl)
-                            .size(if (isHdLoaded) 2048 else 1280)
+                            .size(if (isHdLoaded) hdTargetSize else 1080)
                             .precision(Precision.INEXACT)
-                            .crossfade(false)
+                            .allowHardware(!preferRgb565 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                            .allowRgb565(preferRgb565)
+                            .apply {
+                                if (isHdLoaded) {
+                                    if (activePlaceholder != null) {
+                                        placeholderMemoryCacheKey(activePlaceholder)
+                                    }
+                                    if (hdMemoryKey != null) {
+                                        memoryCacheKey(hdMemoryKey)
+                                    }
+                                    crossfade(220)
+                                } else {
+                                    crossfade(false)
+                                }
+                            }
                             .build()
                     }
                     AsyncImage(
                         model = request,
                         contentDescription = contentDescription,
+                        onSuccess = { state ->
+                            if (!isHdLoaded) {
+                                onPreviewLoaded(state.result.memoryCacheKey)
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = offset.x
-                                translationY = offset.y
+                                val currentScale = latestScaleProvider()
+                                val currentOffset = latestOffsetProvider()
+                                scaleX = currentScale
+                                scaleY = currentScale
+                                translationX = currentOffset.x
+                                translationY = currentOffset.y
                             },
-                        contentScale = ContentScale.Crop
+                        contentScale = if (isFullScreen && isDesktop) ContentScale.Fit else ContentScale.Crop
                     )
                 }
             }
@@ -1063,8 +1478,8 @@ private fun FloatingDetailIconButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.56f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        color = Color(0x75000000),
+        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
         modifier = Modifier.size(40.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1082,72 +1497,62 @@ private fun FloatingDetailIconButton(
 private fun ResolutionPill(
     resolution: String,
     isHdLoaded: Boolean,
+    isHdLoading: Boolean,
+    hdLoadFailed: Boolean,
     accentColor: Color,
     onToggleHd: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            shape = RoundedCornerShape(WallRadius.pill),
-            color = Color.Black.copy(alpha = 0.56f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            modifier = Modifier.height(36.dp)
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = resolution,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Medium)
-                )
+    Surface(
+        onClick = onToggleHd,
+        shape = RoundedCornerShape(WallRadius.pill),
+        color = Color(0x75000000),
+        border = BorderStroke(
+            1.dp,
+            when {
+                isHdLoaded -> accentColor.copy(alpha = 0.65f)
+                else -> Color(0x2EFFFFFF)
             }
-        }
-
-        Surface(
-            onClick = onToggleHd,
-            shape = CircleShape,
-            color = if (isHdLoaded) accentColor.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.56f),
-            border = BorderStroke(
-                1.dp,
-                if (isHdLoaded) accentColor else Color.White.copy(alpha = 0.14f)
-            ),
-            modifier = Modifier.size(36.dp)
+        ),
+        modifier = Modifier.height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = resolution,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Medium)
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(14.dp)
+                    .background(Color(0x38FFFFFF))
+            )
+            if (isHdLoading) {
+                CircularProgressIndicator(
+                    color = accentColor,
+                    strokeWidth = 1.8.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+            } else {
                 Icon(
                     imageVector = Icons.Outlined.HighQuality,
-                    contentDescription = "Toggle full resolution",
-                    tint = if (isHdLoaded) accentColor else Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = when {
+                        hdLoadFailed -> "Retry loading full resolution"
+                        isHdLoaded -> "Full resolution active (tap to toggle)"
+                        else -> "Standard preview (tap for full resolution)"
+                    },
+                    tint = when {
+                        isHdLoaded -> accentColor
+                        hdLoadFailed -> Color.White.copy(alpha = 0.45f)
+                        else -> Color.White.copy(alpha = 0.72f)
+                    },
+                    modifier = Modifier.size(17.dp)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun SmallDockIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    tint: Color = WallTheme.tokens.textPrimary
-) {
-    val tokens = WallTheme.tokens
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = tokens.control,
-        border = BorderStroke(1.dp, tokens.border),
-        modifier = Modifier.size(38.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }
@@ -1156,9 +1561,7 @@ private fun SmallDockIconButton(
 private fun DetailActionBar(
     isFavorite: Boolean,
     accentColor: Color,
-    showExpandToggle: Boolean,
-    isExpanded: Boolean,
-    onToggleExpand: () -> Unit,
+    showFavoriteButton: Boolean,
     onEdit: () -> Unit,
     onFavorite: () -> Unit,
     onShare: () -> Unit,
@@ -1167,48 +1570,88 @@ private fun DetailActionBar(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
-    BoxWithConstraints(modifier = modifier) {
-        val primaryLabel = if (maxWidth < 360.dp) "Apply" else "Set wallpaper"
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SmallDockIconButton(
-                icon = Icons.Outlined.Edit,
-                contentDescription = "Edit wallpaper",
-                onClick = onEdit
-            )
-            SmallDockIconButton(
-                icon = Icons.Outlined.Share,
-                contentDescription = "Share wallpaper",
-                onClick = onShare
-            )
-            SmallDockIconButton(
-                icon = Icons.Outlined.Download,
-                contentDescription = "Download wallpaper",
-                onClick = onDownload
-            )
-            if (showExpandToggle) {
-                SmallDockIconButton(
-                    icon = if (isExpanded) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "Details",
-                    onClick = onToggleExpand
-                )
-            }
-            SmallDockIconButton(
+    val layout = rememberWallLayout()
+    val primaryLabel = if (layout.widthDp < 370.dp && showFavoriteButton) "Apply" else "Set wallpaper"
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        WallCircleIconButton(
+            icon = Icons.Outlined.Edit,
+            contentDescription = "Edit wallpaper",
+            onClick = onEdit
+        )
+        WallCircleIconButton(
+            icon = Icons.Outlined.Share,
+            contentDescription = "Share wallpaper",
+            onClick = onShare
+        )
+        WallCircleIconButton(
+            icon = Icons.Outlined.Download,
+            contentDescription = "Download wallpaper",
+            onClick = onDownload
+        )
+        if (showFavoriteButton) {
+            WallCircleIconButton(
                 icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = "Favorite",
-                tint = if (isFavorite) accentColor else tokens.textPrimary,
+                iconTint = if (isFavorite) accentColor else tokens.textPrimary,
                 onClick = onFavorite
             )
+        }
 
-            WallPrimaryPillButton(
-                text = primaryLabel,
-                icon = Icons.Outlined.Wallpaper,
-                onClick = onApply,
-                modifier = Modifier.weight(1f)
-            )
+        WallPrimaryPillButton(
+            text = primaryLabel,
+            icon = Icons.Outlined.Wallpaper,
+            onClick = onApply,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorialMetaStrip(
+    wallpaper: Wallpaper,
+    accentColor: Color
+) {
+    val tokens = WallTheme.tokens
+    val author = wallpaper.data?.author
+    val category = wallpaper.category.removePrefix("#").trim()
+        .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (category.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(WallRadius.pill),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = category,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accentColor
+                )
+            }
+        }
+        if (!author.isNullOrBlank()) {
+            Box(
+                modifier = Modifier.padding(vertical = 3.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "by $author",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1217,55 +1660,26 @@ private fun DetailActionBar(
 @Composable
 private fun WallpaperEditorialDetailsContent(
     currentWallpaper: Wallpaper,
-    viewModel: WallpaperViewModel,
     context: Context,
     displayAccentColor: Color,
     showAllTags: Boolean,
+    similarWallpapers: List<Wallpaper>,
     onToggleAllTags: () -> Unit,
     onTagClick: (String) -> Unit,
     onNavigateToWallpaper: (Wallpaper) -> Unit,
     omitTitleHeader: Boolean = false
 ) {
     val tokens = WallTheme.tokens
+    val haptic = LocalHapticFeedback.current
 
     if (!omitTitleHeader) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = getCleanTitle(currentWallpaper),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = tokens.textPrimary
             )
-            val author = currentWallpaper.data?.author
-            val category = currentWallpaper.category.removePrefix("#").trim()
-                .replaceFirstChar { it.titlecase(Locale.getDefault()) }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (!author.isNullOrBlank()) {
-                    Text(
-                        text = "by $author",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (category.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(WallRadius.chip),
-                        color = displayAccentColor.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.35f))
-                    ) {
-                        Text(
-                            text = category,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = displayAccentColor
-                        )
-                    }
-                }
-            }
+            EditorialMetaStrip(wallpaper = currentWallpaper, accentColor = displayAccentColor)
         }
     }
 
@@ -1273,75 +1687,104 @@ private fun WallpaperEditorialDetailsContent(
     if (!desc.isNullOrBlank()) {
         Text(
             text = desc,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
             color = tokens.textSecondary
         )
     }
 
-    val details = buildList {
-        add("Resolution" to currentWallpaper.resolution.ifEmpty { "${currentWallpaper.width} × ${currentWallpaper.height}" })
-        add("Orientation" to currentWallpaper.orientation.toTitleCase())
-        currentWallpaper.data?.artStyle?.takeIf { it.isNotBlank() }?.let { add("Art style" to it.toTitleCase()) }
-        currentWallpaper.data?.series?.takeIf { it.isNotBlank() }?.let { add("Series" to it.toTitleCase()) }
-        currentWallpaper.data?.mood?.takeIf { it.isNotBlank() }?.let { add("Mood" to it.toTitleCase()) }
+    val detailPairs = remember(currentWallpaper) {
+        buildList {
+            add("Resolution" to currentWallpaper.resolution.ifEmpty { "${currentWallpaper.width} × ${currentWallpaper.height}" })
+            add("Orientation" to currentWallpaper.orientation.toTitleCase())
+            currentWallpaper.data?.artStyle?.takeIf { it.isNotBlank() }?.let { add("Art style" to it.toTitleCase()) }
+            currentWallpaper.data?.series?.takeIf { it.isNotBlank() }?.let { add("Series" to it.toTitleCase()) }
+            currentWallpaper.data?.mood?.takeIf { it.isNotBlank() }?.let { add("Mood" to it.toTitleCase()) }
+        }.chunked(2)
+    }
+
+    WallHairlineDivider()
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        detailPairs.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                pair.forEach { (label, value) ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = label.uppercase(Locale.getDefault()),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.7.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = tokens.textSecondary
+                        )
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium.tabular.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 
     val colors = remember(currentWallpaper.data?.primaryColors) {
         currentWallpaper.data?.primaryColors ?: emptyList()
     }
-
-    WallHairlineCard(
-        containerColor = tokens.control,
-        contentPadding = PaddingValues(16.dp)
-    ) {
-        WallSectionHeading(title = "Details")
-        Spacer(Modifier.height(12.dp))
+    if (colors.isNotEmpty()) {
+        WallHairlineDivider()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            details.forEach { (label, value) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        modifier = Modifier.padding(end = 12.dp)
-                    )
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodySmall.tabular.copy(fontWeight = FontWeight.Medium),
-                        color = tokens.textPrimary,
-                        textAlign = TextAlign.End,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        if (colors.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            WallHairlineDivider()
-            Spacer(Modifier.height(14.dp))
             WallSectionHeading(title = "Color palette", trailing = "Tap to copy")
-            Spacer(Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 colors.forEach { hex ->
                     val swatchColor = remember(hex) { parseHexColor(hex, Color.Gray) }
                     val displayHex = remember(hex) { getDisplayHex(hex) }
                     Surface(
-                        onClick = { copyToClipboard(context, "Hex code", "#$displayHex") },
-                        shape = CircleShape,
-                        color = swatchColor,
-                        border = BorderStroke(1.dp, tokens.borderStrong),
-                        modifier = Modifier.size(34.dp)
-                    ) {}
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            copyToClipboard(context, "Hex code", "#$displayHex")
+                        },
+                        shape = RoundedCornerShape(WallRadius.pill),
+                        color = tokens.control,
+                        border = BorderStroke(1.dp, tokens.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 7.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(1.dp, tokens.borderStrong, CircleShape)
+                            )
+                            Text(
+                                text = "#$displayHex",
+                                style = MaterialTheme.typography.labelSmall.tabular.copy(
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = tokens.textPrimary
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1349,9 +1792,10 @@ private fun WallpaperEditorialDetailsContent(
 
     val tags = currentWallpaper.data?.tags
     if (!tags.isNullOrEmpty()) {
+        WallHairlineDivider()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WallSectionHeading(title = "Tags")
-            val displayTags = if (showAllTags || tags.size <= 5) tags else tags.take(5)
+            val displayTags = if (showAllTags || tags.size <= 6) tags else tags.take(6)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1359,9 +1803,9 @@ private fun WallpaperEditorialDetailsContent(
                 displayTags.forEach { tag ->
                     TagChip(label = tag, onClick = { onTagClick(tag) })
                 }
-                if (tags.size > 5) {
+                if (tags.size > 6) {
                     TagChip(
-                        label = if (showAllTags) "Show less" else "+${tags.size - 5} more",
+                        label = if (showAllTags) "Show less" else "+${tags.size - 6} more",
                         textColor = displayAccentColor,
                         onClick = onToggleAllTags
                     )
@@ -1370,19 +1814,15 @@ private fun WallpaperEditorialDetailsContent(
         }
     }
 
-    val similar by produceState(initialValue = emptyList(), key1 = currentWallpaper.fileName) {
-        value = withContext(Dispatchers.Default) {
-            viewModel.getSimilarWallpapers(currentWallpaper)
-        }
-    }
-    if (similar.isNotEmpty()) {
+    if (similarWallpapers.isNotEmpty()) {
+        WallHairlineDivider()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WallSectionHeading(title = "More like this")
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(similar, key = { it.fileName }) { s ->
+                items(similarWallpapers, key = { it.fileName }, contentType = { "similar_card" }) { s ->
                     SimilarWallpaperCard(wallpaper = s, onClick = { onNavigateToWallpaper(s) })
                 }
             }
@@ -1449,7 +1889,7 @@ private fun WallpaperOptionCard(
 private fun TagChip(
     label: String,
     textColor: Color? = null,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
     Surface(
@@ -1480,21 +1920,29 @@ private fun SimilarWallpaperCard(
     val context = LocalContext.current
     val tokens = WallTheme.tokens
     val isDesktop = wallpaper.orientation.equals("Desktop", ignoreCase = true)
-    val aspectRatio = if (isDesktop) 1.6f else 0.56f
+    val aspectRatio = remember(wallpaper.width, wallpaper.height, isDesktop) {
+        if (wallpaper.width > 0 && wallpaper.height > 0) {
+            (wallpaper.width.toFloat() / wallpaper.height.toFloat()).coerceIn(0.48f, 1.9f)
+        } else {
+            if (isDesktop) 1.6f else 0.56f
+        }
+    }
     val imageRequest = remember(wallpaper.cacheUrl, isDesktop) {
         ImageRequest.Builder(context)
             .data(wallpaper.cacheUrl)
-            .size(if (isDesktop) 420 else 280, if (isDesktop) 265 else 480)
+            .size(if (isDesktop) 480 else 280, if (isDesktop) 300 else 500)
             .precision(Precision.INEXACT)
+            .allowHardware(false)
+            .allowRgb565(true)
             .crossfade(false)
             .build()
     }
 
     Column(
         modifier = Modifier
-            .width(if (isDesktop) 156.dp else 96.dp)
+            .width(if (isDesktop) 164.dp else 108.dp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = null,
                 indication = null,
                 onClick = onClick
             ),
@@ -1504,9 +1952,9 @@ private fun SimilarWallpaperCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
-                .clip(RoundedCornerShape(WallRadius.control))
+                .clip(RoundedCornerShape(14.dp))
                 .background(tokens.control)
-                .border(1.dp, tokens.border, RoundedCornerShape(WallRadius.control))
+                .border(1.dp, tokens.border, RoundedCornerShape(14.dp))
         ) {
             AsyncImage(
                 model = imageRequest,
@@ -1518,8 +1966,8 @@ private fun SimilarWallpaperCard(
         Spacer(Modifier.height(6.dp))
         Text(
             text = getCleanTitle(wallpaper),
-            style = MaterialTheme.typography.labelSmall,
-            color = tokens.textSecondary,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = tokens.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1554,73 +2002,50 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
     }
 }
 
+private val NAMED_COLORS_HEX = mapOf(
+    "red" to "E53935",
+    "blue" to "1E88E5",
+    "green" to "43A047",
+    "black" to "1A1A1A",
+    "white" to "FFFFFF",
+    "gray" to "757575",
+    "grey" to "757575",
+    "yellow" to "FFEB3B",
+    "orange" to "FF9800",
+    "purple" to "8E24AA",
+    "pink" to "E91E63",
+    "brown" to "6D4C41",
+    "cyan" to "00ACC1",
+    "magenta" to "D81B60",
+    "gold" to "FFD700",
+    "beige" to "F5F5DC",
+    "tan" to "D2B48C",
+    "charcoal" to "2E2E2E",
+    "navy" to "0D47A1",
+    "teal" to "008080",
+    "maroon" to "800000",
+    "amber" to "FFC107",
+    "silver" to "B0BEC5"
+)
+
 private fun parseHexColor(hex: String?, fallback: Color): Color {
     if (hex.isNullOrBlank()) return fallback
     val trimmed = hex.trim().lowercase()
-    val namedColor = when (trimmed) {
-        "red" -> Color(0xFFE53935)
-        "blue" -> Color(0xFF1E88E5)
-        "green" -> Color(0xFF43A047)
-        "black" -> Color(0xFF1A1A1A)
-        "white" -> Color(0xFFFFFFFF)
-        "gray", "grey" -> Color(0xFF757575)
-        "yellow" -> Color(0xFFFFEB3B)
-        "orange" -> Color(0xFFFF9800)
-        "purple" -> Color(0xFF8E24AA)
-        "pink" -> Color(0xFFE91E63)
-        "brown" -> Color(0xFF6D4C41)
-        "cyan" -> Color(0xFF00ACC1)
-        "magenta" -> Color(0xFFD81B60)
-        "gold" -> Color(0xFFFFD700)
-        "beige" -> Color(0xFFF5F5DC)
-        "tan" -> Color(0xFFD2B48C)
-        "charcoal" -> Color(0xFF2E2E2E)
-        "navy" -> Color(0xFF0D47A1)
-        "teal" -> Color(0xFF008080)
-        "maroon" -> Color(0xFF800000)
-        "amber" -> Color(0xFFFFC107)
-        "silver" -> Color(0xFFB0BEC5)
-        else -> null
-    }
-    if (namedColor != null) return namedColor
+    val hexCode = NAMED_COLORS_HEX[trimmed] ?: trimmed.removePrefix("#")
     return try {
-        val cleaned = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
-        Color(android.graphics.Color.parseColor(cleaned))
+        Color(android.graphics.Color.parseColor("#$hexCode"))
     } catch (_: Exception) {
         fallback
     }
 }
 
 private fun getDisplayHex(hex: String): String {
-    return when (hex.trim().lowercase()) {
-        "red" -> "E53935"
-        "blue" -> "1E88E5"
-        "green" -> "43A047"
-        "black" -> "1A1A1A"
-        "white" -> "FFFFFF"
-        "gray", "grey" -> "757575"
-        "yellow" -> "FFEB3B"
-        "orange" -> "FF9800"
-        "purple" -> "8E24AA"
-        "pink" -> "E91E63"
-        "brown" -> "6D4C41"
-        "cyan" -> "00ACC1"
-        "magenta" -> "D81B60"
-        "gold" -> "FFD700"
-        "beige" -> "F5F5DC"
-        "tan" -> "D2B48C"
-        "charcoal" -> "2E2E2E"
-        "navy" -> "0D47A1"
-        "teal" -> "008080"
-        "maroon" -> "800000"
-        "amber" -> "FFC107"
-        "silver" -> "B0BEC5"
-        else -> hex.trim().removePrefix("#").uppercase()
-    }
+    val trimmed = hex.trim()
+    return NAMED_COLORS_HEX[trimmed.lowercase()] ?: trimmed.removePrefix("#").uppercase()
 }
 
-private fun findVibrantColor(colors: List<String>?, fallback: Color?): Color? {
-    if (colors.isNullOrEmpty()) return fallback
+private fun findVibrantColor(colors: List<String>?): Color? {
+    if (colors.isNullOrEmpty()) return null
     var maxScore = -1f
     var bestColor: Color? = null
     val hsl = FloatArray(3)
@@ -1641,20 +2066,34 @@ private fun findVibrantColor(colors: List<String>?, fallback: Color?): Color? {
         } catch (_: Exception) {
         }
     }
-    return bestColor ?: fallback
+    return bestColor
 }
 
 private fun extractVibrantAccent(bitmap: Bitmap): Color {
     val w = bitmap.width
     val h = bitmap.height
+    if (w <= 0 || h <= 0) return Color(0xFFB4CBA4)
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
     var maxScore = -1f
     var best = android.graphics.Color.parseColor("#B4CBA4")
     val step = maxOf(1, minOf(w, h) / 30)
     val hsl = FloatArray(3)
+    var rSum = 0L
+    var gSum = 0L
+    var bSum = 0L
+    var count = 0
 
-    for (x in 0 until w step step) {
-        for (y in 0 until h step step) {
-            val px = bitmap.getPixel(x, y)
+    for (y in 0 until h step step) {
+        val rowOffset = y * w
+        for (x in 0 until w step step) {
+            val px = pixels[rowOffset + x]
+            rSum += android.graphics.Color.red(px)
+            gSum += android.graphics.Color.green(px)
+            bSum += android.graphics.Color.blue(px)
+            count++
+
             ColorUtils.colorToHSL(px, hsl)
             val sat = hsl[1]
             val lgt = hsl[2]
@@ -1668,27 +2107,12 @@ private fun extractVibrantAccent(bitmap: Bitmap): Color {
         }
     }
 
-    if (maxScore < 0.05f) {
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0
-        for (x in 0 until w step step) {
-            for (y in 0 until h step step) {
-                val px = bitmap.getPixel(x, y)
-                rSum += android.graphics.Color.red(px)
-                gSum += android.graphics.Color.green(px)
-                bSum += android.graphics.Color.blue(px)
-                count++
-            }
-        }
-        if (count > 0) {
-            best = android.graphics.Color.rgb(
-                (rSum / count).toInt(),
-                (gSum / count).toInt(),
-                (bSum / count).toInt()
-            )
-        }
+    if (maxScore < 0.05f && count > 0) {
+        best = android.graphics.Color.rgb(
+            (rSum / count).toInt(),
+            (gSum / count).toInt(),
+            (bSum / count).toInt()
+        )
     }
 
     return Color(best)
@@ -1726,35 +2150,47 @@ private fun shareWallpaper(context: Context, wallpaper: Wallpaper) {
     }
 }
 
+private suspend fun loadBoundedOriginalBitmap(context: Context, url: String): Bitmap? {
+    return withContext(Dispatchers.IO) {
+        val dm = context.resources.displayMetrics
+        val wm = WallpaperManager.getInstance(context)
+        val targetW = wm.desiredMinimumWidth
+            .takeIf { it > 0 }
+            ?.coerceIn(dm.widthPixels, dm.widthPixels * 2)
+            ?: (dm.widthPixels * 2)
+        val targetH = wm.desiredMinimumHeight
+            .takeIf { it > 0 }
+            ?.coerceIn(dm.heightPixels, dm.heightPixels * 2)
+            ?: dm.heightPixels
+        val req = ImageRequest.Builder(context)
+            .data(url)
+            .size(targetW, targetH)
+            .scale(Scale.FIT)
+            .precision(Precision.INEXACT)
+            .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .build()
+        val res = runCatching { context.imageLoader.execute(req) }.getOrNull()
+        if (res is SuccessResult) (res.drawable as? BitmapDrawable)?.bitmap else null
+    }
+}
+
 private fun applyWallpaper(
     context: Context,
     scope: kotlinx.coroutines.CoroutineScope,
     wallpaper: Wallpaper,
     flags: Int
 ) {
-    scope.launch(Dispatchers.IO) {
+    scope.launch {
         try {
-            val loader = context.imageLoader
-            val req = ImageRequest.Builder(context)
-                .data(wallpaper.mainUrl)
-                .allowHardware(false)
-                .build()
-            val res = loader.execute(req)
-            if (res is SuccessResult) {
-                val bmp = (res.drawable as? BitmapDrawable)?.bitmap
-                if (bmp != null) {
-                    val wm = WallpaperManager.getInstance(context)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.setBitmap(bmp, null, true, flags)
-                    else wm.setBitmap(bmp)
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Wallpaper applied", Toast.LENGTH_SHORT).show()
-                    }
-                }
+            val bmp = loadBoundedOriginalBitmap(context, wallpaper.mainUrl)
+            if (bmp != null) {
+                applyEditedWallpaper(context, scope, bmp, flags) {}
+            } else {
+                Toast.makeText(context, "Failed to load wallpaper image", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Failed: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            Toast.makeText(context, "Failed: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -1765,46 +2201,44 @@ private fun applyUsingSystem(
     wallpaper: Wallpaper
 ) {
     Toast.makeText(context, "Preparing system picker...", Toast.LENGTH_SHORT).show()
-    scope.launch(Dispatchers.IO) {
+    scope.launch {
         try {
-            val loader = context.imageLoader
-            val req = ImageRequest.Builder(context)
-                .data(wallpaper.mainUrl)
-                .allowHardware(false)
-                .build()
-            val res = loader.execute(req)
-            if (res is SuccessResult) {
-                val bmp = (res.drawable as? BitmapDrawable)?.bitmap
-                if (bmp != null) {
-                    val cacheFile = java.io.File(context.cacheDir, "temp_wallpaper.jpg")
-                    java.io.FileOutputStream(cacheFile).use { out ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 100, out)
-                    }
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "com.notayan.wallwidgy.fileprovider",
-                        cacheFile
-                    )
-                    val intent = Intent(Intent.ACTION_ATTACH_DATA).apply {
-                        setDataAndType(uri, "image/*")
-                        putExtra("mimeType", "image/*")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    withContext(Dispatchers.Main) {
-                        context.startActivity(Intent.createChooser(intent, "Set as wallpaper"))
-                    }
-                }
+            val bmp = loadBoundedOriginalBitmap(context, wallpaper.mainUrl)
+            if (bmp != null) {
+                applyBitmapWithSystemPicker(context, bmp, "temp_wallpaper.jpg") {}
             } else {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Failed to load wallpaper image", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(context, "Failed to load wallpaper image", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
+}
+
+private suspend fun applyBitmapWithSystemPicker(
+    context: Context,
+    bitmap: Bitmap,
+    cacheFileName: String,
+    onComplete: () -> Unit
+) {
+    val intent = withContext(Dispatchers.IO) {
+        val cacheFile = java.io.File(context.cacheDir, cacheFileName)
+        java.io.FileOutputStream(cacheFile).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "com.notayan.wallwidgy.fileprovider",
+            cacheFile
+        )
+        Intent(Intent.ACTION_ATTACH_DATA).apply {
+            setDataAndType(uri, "image/*")
+            putExtra("mimeType", "image/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    context.startActivity(Intent.createChooser(intent, "Set as wallpaper"))
+    onComplete()
 }
 
 private fun saveBitmapToGallery(
@@ -1862,19 +2296,17 @@ private fun applyEditedWallpaper(
     flags: Int,
     onComplete: () -> Unit
 ) {
-    scope.launch(Dispatchers.IO) {
+    scope.launch {
         try {
-            val wm = WallpaperManager.getInstance(context)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.setBitmap(bitmap, null, true, flags)
-            else wm.setBitmap(bitmap)
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Wallpaper applied", Toast.LENGTH_SHORT).show()
-                onComplete()
+            withContext(Dispatchers.IO) {
+                val wm = WallpaperManager.getInstance(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.setBitmap(bitmap, null, true, flags)
+                else wm.setBitmap(bitmap)
             }
+            Toast.makeText(context, "Wallpaper applied", Toast.LENGTH_SHORT).show()
+            onComplete()
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Failed to apply: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            Toast.makeText(context, "Failed to apply: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -1886,30 +2318,11 @@ private fun applyEditedUsingSystem(
     onComplete: () -> Unit
 ) {
     Toast.makeText(context, "Preparing system picker...", Toast.LENGTH_SHORT).show()
-    scope.launch(Dispatchers.IO) {
+    scope.launch {
         try {
-            val cacheFile = java.io.File(context.cacheDir, "temp_edited_wallpaper.jpg")
-            java.io.FileOutputStream(cacheFile).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 100, out)
-            }
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "com.notayan.wallwidgy.fileprovider",
-                cacheFile
-            )
-            val intent = Intent(Intent.ACTION_ATTACH_DATA).apply {
-                setDataAndType(uri, "image/*")
-                putExtra("mimeType", "image/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            withContext(Dispatchers.Main) {
-                context.startActivity(Intent.createChooser(intent, "Set as wallpaper"))
-                onComplete()
-            }
+            applyBitmapWithSystemPicker(context, bitmap, "temp_edited_wallpaper.jpg", onComplete)
         } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 }

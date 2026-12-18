@@ -7,7 +7,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,9 +36,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,6 +55,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,6 +63,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
@@ -68,12 +73,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private val EditorAdjustmentTabs = listOf("Brightness", "Contrast", "Saturation")
+
+@Stable
+private class CropBoundsState {
+    var left by mutableFloatStateOf(0f)
+    var top by mutableFloatStateOf(0f)
+    var right by mutableFloatStateOf(1f)
+    var bottom by mutableFloatStateOf(1f)
+
+    fun reset() {
+        left = 0f
+        top = 0f
+        right = 1f
+        bottom = 1f
+    }
+}
+
 @Composable
 fun WallpaperEditor(
     bitmap: Bitmap,
     onCancel: () -> Unit,
     onDone: (Bitmap) -> Unit,
-    isSystemDark: Boolean,
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
@@ -81,28 +102,44 @@ fun WallpaperEditor(
     val tokens = WallTheme.tokens
     val layout = rememberWallLayout()
 
-    var isProcessing by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var activeTab by remember { androidx.compose.runtime.mutableStateOf("Brightness") }
+    var isProcessing by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf("Brightness") }
 
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
 
-    var cropLeft by remember { mutableFloatStateOf(0f) }
-    var cropTop by remember { mutableFloatStateOf(0f) }
-    var cropRight by remember { mutableFloatStateOf(1f) }
-    var cropBottom by remember { mutableFloatStateOf(1f) }
+    val cropBounds = remember(bitmap) { CropBoundsState() }
+
+    val previewImageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = bitmap, key2 = layout.widthDp, key3 = layout.heightDp) {
+        value = withContext(Dispatchers.Default) {
+            val maxSide = if (layout.isWide) 1080 else 840
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= maxSide && h <= maxSide) {
+                bitmap.asImageBitmap()
+            } else {
+                val scale = maxSide.toFloat() / maxOf(w, h).toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                    true
+                ).asImageBitmap()
+            }
+        }
+    }
 
     val applyEditsAndFinish: () -> Unit = {
         isProcessing = true
         scope.launch {
-            val edited = withContext(Dispatchers.IO) {
+            val edited = withContext(Dispatchers.Default) {
                 processBitmap(
                     bitmap,
-                    cropLeft,
-                    cropTop,
-                    cropRight,
-                    cropBottom,
+                    cropBounds.left,
+                    cropBounds.top,
+                    cropBounds.right,
+                    cropBounds.bottom,
                     brightness,
                     contrast,
                     saturation
@@ -113,14 +150,51 @@ fun WallpaperEditor(
         }
     }
 
+    val activeDisplayValue = remember(activeTab, brightness, contrast, saturation) {
+        getDisplayValue(
+            activeTab,
+            when (activeTab) {
+                "Brightness" -> brightness
+                "Contrast" -> contrast
+                "Saturation" -> saturation
+                else -> 0f
+            }
+        )
+    }
+
+    val onSliderChange: (Int) -> Unit = { newValue ->
+        val floatVal = getValueFromDisplay(activeTab, newValue)
+        when (activeTab) {
+            "Brightness" -> brightness = floatVal
+            "Contrast" -> contrast = floatVal
+            "Saturation" -> saturation = floatVal
+        }
+    }
+
+    val onResetActiveTab: () -> Unit = {
+        when (activeTab) {
+            "Brightness" -> brightness = 0f
+            "Contrast" -> contrast = 1f
+            "Saturation" -> saturation = 1f
+        }
+    }
+
+    val onResetAll: () -> Unit = {
+        brightness = 0f
+        contrast = 1f
+        saturation = 1f
+        cropBounds.reset()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(tokens.bg)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { /* Consume background clicks */ }
+                interactionSource = null,
+                indication = null,
+                onClick = {}
+            )
     ) {
         if (isProcessing) {
             Column(
@@ -138,7 +212,6 @@ fun WallpaperEditor(
             }
         } else if (layout.isWide) {
             Row(modifier = Modifier.fillMaxSize()) {
-                // Left: Studio crop/preview area
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -146,20 +219,14 @@ fun WallpaperEditor(
                 ) {
                     EditorTopBar(onCancel = onCancel, horizontalPadding = layout.horizontalPadding)
                     EditorPreviewCanvas(
-                        bitmap = bitmap,
+                        sourceWidth = bitmap.width,
+                        sourceHeight = bitmap.height,
+                        previewBitmap = previewImageBitmap,
                         brightness = brightness,
                         contrast = contrast,
                         saturation = saturation,
-                        cropLeft = cropLeft,
-                        cropTop = cropTop,
-                        cropRight = cropRight,
-                        cropBottom = cropBottom,
-                        onCropChanged = { l, t, r, b ->
-                            cropLeft = l
-                            cropTop = t
-                            cropRight = r
-                            cropBottom = b
-                        },
+                        cropBounds = cropBounds,
+                        accentColor = accentColor,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -174,88 +241,28 @@ fun WallpaperEditor(
                         .background(tokens.border)
                 )
 
-                // Right: Controls rail
                 Surface(
                     color = tokens.card,
                     modifier = Modifier
                         .width(360.dp)
                         .fillMaxHeight()
                 ) {
-                    Column(
+                    EditorControlsPanel(
+                        activeTab = activeTab,
+                        activeDisplayValue = activeDisplayValue,
+                        accentColor = accentColor,
+                        showHeaderAndResetAll = true,
+                        onSelectTab = { activeTab = it },
+                        onSliderChange = onSliderChange,
+                        onResetActiveTab = onResetActiveTab,
+                        onResetAll = onResetAll,
+                        onDone = applyEditsAndFinish,
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
                             .navigationBarsPadding()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Text(
-                                text = "Adjustments",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-
-                            AdjustmentTabSelector(
-                                activeTab = activeTab,
-                                onSelectTab = { activeTab = it }
-                            )
-
-                            val activeDisplayValue = remember(activeTab, brightness, contrast, saturation) {
-                                getDisplayValue(
-                                    activeTab,
-                                    when (activeTab) {
-                                        "Brightness" -> brightness
-                                        "Contrast" -> contrast
-                                        "Saturation" -> saturation
-                                        else -> 0f
-                                    }
-                                )
-                            }
-
-                            WheelSlider(
-                                value = activeDisplayValue,
-                                onValueChange = { newValue ->
-                                    val floatVal = getValueFromDisplay(activeTab, newValue)
-                                    when (activeTab) {
-                                        "Brightness" -> brightness = floatVal
-                                        "Contrast" -> contrast = floatVal
-                                        "Saturation" -> saturation = floatVal
-                                    }
-                                },
-                                onReset = {
-                                    when (activeTab) {
-                                        "Brightness" -> brightness = 0f
-                                        "Contrast" -> contrast = 1f
-                                        "Saturation" -> saturation = 1f
-                                    }
-                                },
-                                accentColor = accentColor,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            WallSecondaryPillButton(
-                                text = "Reset crop & adjustments",
-                                icon = Icons.Outlined.Refresh,
-                                onClick = {
-                                    brightness = 0f
-                                    contrast = 1f
-                                    saturation = 1f
-                                    cropLeft = 0f
-                                    cropTop = 0f
-                                    cropRight = 1f
-                                    cropBottom = 1f
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        WallPrimaryPillButton(
-                            text = "Done",
-                            onClick = applyEditsAndFinish,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                            .padding(24.dp)
+                    )
                 }
             }
         } else {
@@ -266,20 +273,14 @@ fun WallpaperEditor(
                 EditorTopBar(onCancel = onCancel, horizontalPadding = layout.horizontalPadding)
 
                 EditorPreviewCanvas(
-                    bitmap = bitmap,
+                    sourceWidth = bitmap.width,
+                    sourceHeight = bitmap.height,
+                    previewBitmap = previewImageBitmap,
                     brightness = brightness,
                     contrast = contrast,
                     saturation = saturation,
-                    cropLeft = cropLeft,
-                    cropTop = cropTop,
-                    cropRight = cropRight,
-                    cropBottom = cropBottom,
-                    onCropChanged = { l, t, r, b ->
-                        cropLeft = l
-                        cropTop = t
-                        cropRight = r
-                        cropBottom = b
-                    },
+                    cropBounds = cropBounds,
+                    accentColor = accentColor,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -292,57 +293,21 @@ fun WallpaperEditor(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     border = BorderStroke(1.dp, tokens.border)
                 ) {
-                    Column(
+                    EditorControlsPanel(
+                        activeTab = activeTab,
+                        activeDisplayValue = activeDisplayValue,
+                        accentColor = accentColor,
+                        showHeaderAndResetAll = false,
+                        onSelectTab = { activeTab = it },
+                        onSliderChange = onSliderChange,
+                        onResetActiveTab = onResetActiveTab,
+                        onResetAll = onResetAll,
+                        onDone = applyEditsAndFinish,
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        AdjustmentTabSelector(
-                            activeTab = activeTab,
-                            onSelectTab = { activeTab = it }
-                        )
-
-                        val activeDisplayValue = remember(activeTab, brightness, contrast, saturation) {
-                            getDisplayValue(
-                                activeTab,
-                                when (activeTab) {
-                                    "Brightness" -> brightness
-                                    "Contrast" -> contrast
-                                    "Saturation" -> saturation
-                                    else -> 0f
-                                }
-                            )
-                        }
-
-                        WheelSlider(
-                            value = activeDisplayValue,
-                            onValueChange = { newValue ->
-                                val floatVal = getValueFromDisplay(activeTab, newValue)
-                                when (activeTab) {
-                                    "Brightness" -> brightness = floatVal
-                                    "Contrast" -> contrast = floatVal
-                                    "Saturation" -> saturation = floatVal
-                                }
-                            },
-                            onReset = {
-                                when (activeTab) {
-                                    "Brightness" -> brightness = 0f
-                                    "Contrast" -> contrast = 1f
-                                    "Saturation" -> saturation = 1f
-                                }
-                            },
-                            accentColor = accentColor,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        WallPrimaryPillButton(
-                            text = "Done",
-                            onClick = applyEditsAndFinish,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    )
                 }
             }
         }
@@ -350,9 +315,67 @@ fun WallpaperEditor(
 }
 
 @Composable
+private fun EditorControlsPanel(
+    activeTab: String,
+    activeDisplayValue: Int,
+    accentColor: Color,
+    showHeaderAndResetAll: Boolean,
+    onSelectTab: (String) -> Unit,
+    onSliderChange: (Int) -> Unit,
+    onResetActiveTab: () -> Unit,
+    onResetAll: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = WallTheme.tokens
+    Column(
+        modifier = modifier,
+        verticalArrangement = if (showHeaderAndResetAll) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (showHeaderAndResetAll) 20.dp else 14.dp)) {
+            if (showHeaderAndResetAll) {
+                Text(
+                    text = "Adjustments",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
+            }
+
+            AdjustmentTabSelector(
+                activeTab = activeTab,
+                onSelectTab = onSelectTab
+            )
+
+            WheelSlider(
+                value = activeDisplayValue,
+                onValueChange = onSliderChange,
+                onReset = onResetActiveTab,
+                accentColor = accentColor,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (showHeaderAndResetAll) {
+                WallSecondaryPillButton(
+                    text = "Reset crop & adjustments",
+                    icon = Icons.Outlined.Refresh,
+                    onClick = onResetAll,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        WallPrimaryPillButton(
+            text = "Done",
+            onClick = onDone,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
 private fun EditorTopBar(
     onCancel: () -> Unit,
-    horizontalPadding: androidx.compose.ui.unit.Dp
+    horizontalPadding: Dp
 ) {
     val tokens = WallTheme.tokens
     Row(
@@ -379,22 +402,25 @@ private fun EditorTopBar(
 
 @Composable
 private fun EditorPreviewCanvas(
-    bitmap: Bitmap,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    previewBitmap: ImageBitmap?,
     brightness: Float,
     contrast: Float,
     saturation: Float,
-    cropLeft: Float,
-    cropTop: Float,
-    cropRight: Float,
-    cropBottom: Float,
-    onCropChanged: (Float, Float, Float, Float) -> Unit,
+    cropBounds: CropBoundsState,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val colorFilter = remember(brightness, contrast, saturation) {
+        ColorFilter.colorMatrix(ColorMatrix(buildColorMatrixValues(brightness, contrast, saturation)))
+    }
+
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
-        val bitmapRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
+        val bitmapRatio = sourceWidth.toFloat() / sourceHeight.toFloat().coerceAtLeast(1f)
         val maxAvailableWidth = (maxWidth - 24.dp).coerceAtLeast(64.dp)
         val maxAvailableHeight = (maxHeight - 24.dp).coerceAtLeast(64.dp)
 
@@ -405,45 +431,26 @@ private fun EditorPreviewCanvas(
             Pair(maxAvailableHeight * bitmapRatio, maxAvailableHeight)
         }
 
-        val previewImageBitmap = remember(bitmap) {
-            val maxSide = 1080
-            val w = bitmap.width
-            val h = bitmap.height
-            if (w <= maxSide && h <= maxSide) {
-                bitmap.asImageBitmap()
-            } else {
-                val scale = maxSide.toFloat() / maxOf(w, h).toFloat()
-                Bitmap.createScaledBitmap(
-                    bitmap,
-                    (w * scale).toInt().coerceAtLeast(1),
-                    (h * scale).toInt().coerceAtLeast(1),
-                    true
-                ).asImageBitmap()
-            }
-        }
-
         Box(
             modifier = Modifier.size(imageWidth + 24.dp, imageHeight + 24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                bitmap = previewImageBitmap,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(imageWidth, imageHeight)
-                    .clip(RoundedCornerShape(WallRadius.card)),
-                contentScale = ContentScale.Crop,
-                colorFilter = ColorFilter.colorMatrix(
-                    getAdjustedColorMatrix(brightness, contrast, saturation)
+            if (previewBitmap != null) {
+                Image(
+                    bitmap = previewBitmap,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(imageWidth, imageHeight)
+                        .clip(RoundedCornerShape(WallRadius.card)),
+                    contentScale = ContentScale.Crop,
+                    colorFilter = colorFilter
                 )
-            )
+            } else {
+                CircularProgressIndicator(color = accentColor)
+            }
 
             CropOverlay(
-                left = cropLeft,
-                top = cropTop,
-                right = cropRight,
-                bottom = cropBottom,
-                onCropChanged = onCropChanged,
+                cropBounds = cropBounds,
                 modifier = Modifier
                     .size(imageWidth, imageHeight)
                     .align(Alignment.Center)
@@ -458,7 +465,6 @@ private fun AdjustmentTabSelector(
     onSelectTab: (String) -> Unit
 ) {
     val tokens = WallTheme.tokens
-    val tabs = listOf("Brightness", "Contrast", "Saturation")
 
     Surface(
         shape = RoundedCornerShape(WallRadius.pill),
@@ -474,7 +480,7 @@ private fun AdjustmentTabSelector(
                 .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEach { tab ->
+            EditorAdjustmentTabs.forEach { tab ->
                 val isSelected = activeTab == tab
                 Box(
                     modifier = Modifier
@@ -484,9 +490,10 @@ private fun AdjustmentTabSelector(
                             shape = RoundedCornerShape(WallRadius.pill)
                         )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelectTab(tab) }
+                            interactionSource = null,
+                            indication = null,
+                            onClick = { onSelectTab(tab) }
+                        )
                         .padding(horizontal = 6.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -644,43 +651,34 @@ private fun WheelSlider(
 
 @Composable
 private fun CropOverlay(
-    left: Float,
-    top: Float,
-    right: Float,
-    bottom: Float,
-    onCropChanged: (Float, Float, Float, Float) -> Unit,
+    cropBounds: CropBoundsState,
     modifier: Modifier = Modifier
 ) {
-    val currentLeft by rememberUpdatedState(left)
-    val currentTop by rememberUpdatedState(top)
-    val currentRight by rememberUpdatedState(right)
-    val currentBottom by rememberUpdatedState(bottom)
-    val currentOnCropChanged by rememberUpdatedState(onCropChanged)
+    val density = LocalDensity.current
+    val touchSize = 44.dp
+    val halfTouchPx = remember(density) { with(density) { (touchSize / 2).toPx() } }
+    val outlineStroke = remember(density) { Stroke(width = with(density) { 1.dp.toPx() }) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val w = maxWidth
-        val h = maxHeight
-
-        val density = LocalDensity.current
-        val wPx = with(density) { w.toPx() }
-        val hPx = with(density) { h.toPx() }
-
-        val l = left * wPx
-        val t = top * hPx
-        val r = right * wPx
-        val b = bottom * hPx
+        val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(Color.Black.copy(alpha = 0.56f), size = Size(wPx, t))
-            drawRect(Color.Black.copy(alpha = 0.56f), topLeft = Offset(0f, b), size = Size(wPx, hPx - b))
+            val l = cropBounds.left * size.width
+            val t = cropBounds.top * size.height
+            val r = cropBounds.right * size.width
+            val b = cropBounds.bottom * size.height
+
+            drawRect(Color.Black.copy(alpha = 0.56f), size = Size(size.width, t))
+            drawRect(Color.Black.copy(alpha = 0.56f), topLeft = Offset(0f, b), size = Size(size.width, size.height - b))
             drawRect(Color.Black.copy(alpha = 0.56f), topLeft = Offset(0f, t), size = Size(l, b - t))
-            drawRect(Color.Black.copy(alpha = 0.56f), topLeft = Offset(r, t), size = Size(wPx - r, b - t))
+            drawRect(Color.Black.copy(alpha = 0.56f), topLeft = Offset(r, t), size = Size(size.width - r, b - t))
 
             drawRect(
                 color = Color.White.copy(alpha = 0.78f),
                 topLeft = Offset(l, t),
                 size = Size(r - l, b - t),
-                style = Stroke(width = 1.dp.toPx())
+                style = outlineStroke
             )
 
             val lLen = 16.dp.toPx()
@@ -699,18 +697,21 @@ private fun CropOverlay(
             drawLine(Color.White, Offset(r, b), Offset(r, b - lLen), lThick)
         }
 
-        val touchSize = 44.dp
-
+        // Corner handles update solely in layout phase via IntOffset lambda (zero recomposition during drag)
         Box(
             modifier = Modifier
                 .size(touchSize)
-                .offset(w * left - touchSize / 2, h * top - touchSize / 2)
+                .offset {
+                    IntOffset(
+                        (cropBounds.left * wPx - halfTouchPx).roundToInt(),
+                        (cropBounds.top * hPx - halfTouchPx).roundToInt()
+                    )
+                }
                 .pointerInput(wPx, hPx) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val newL = ((currentLeft * wPx + dragAmount.x) / wPx).coerceIn(0f, currentRight - 0.15f)
-                        val newT = ((currentTop * hPx + dragAmount.y) / hPx).coerceIn(0f, currentBottom - 0.15f)
-                        currentOnCropChanged(newL, newT, currentRight, currentBottom)
+                        cropBounds.left = ((cropBounds.left * wPx + dragAmount.x) / wPx).coerceIn(0f, cropBounds.right - 0.15f)
+                        cropBounds.top = ((cropBounds.top * hPx + dragAmount.y) / hPx).coerceIn(0f, cropBounds.bottom - 0.15f)
                     }
                 }
         )
@@ -718,13 +719,17 @@ private fun CropOverlay(
         Box(
             modifier = Modifier
                 .size(touchSize)
-                .offset(w * right - touchSize / 2, h * top - touchSize / 2)
+                .offset {
+                    IntOffset(
+                        (cropBounds.right * wPx - halfTouchPx).roundToInt(),
+                        (cropBounds.top * hPx - halfTouchPx).roundToInt()
+                    )
+                }
                 .pointerInput(wPx, hPx) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val newR = ((currentRight * wPx + dragAmount.x) / wPx).coerceIn(currentLeft + 0.15f, 1f)
-                        val newT = ((currentTop * hPx + dragAmount.y) / hPx).coerceIn(0f, currentBottom - 0.15f)
-                        currentOnCropChanged(currentLeft, newT, newR, currentBottom)
+                        cropBounds.right = ((cropBounds.right * wPx + dragAmount.x) / wPx).coerceIn(cropBounds.left + 0.15f, 1f)
+                        cropBounds.top = ((cropBounds.top * hPx + dragAmount.y) / hPx).coerceIn(0f, cropBounds.bottom - 0.15f)
                     }
                 }
         )
@@ -732,13 +737,17 @@ private fun CropOverlay(
         Box(
             modifier = Modifier
                 .size(touchSize)
-                .offset(w * left - touchSize / 2, h * bottom - touchSize / 2)
+                .offset {
+                    IntOffset(
+                        (cropBounds.left * wPx - halfTouchPx).roundToInt(),
+                        (cropBounds.bottom * hPx - halfTouchPx).roundToInt()
+                    )
+                }
                 .pointerInput(wPx, hPx) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val newL = ((currentLeft * wPx + dragAmount.x) / wPx).coerceIn(0f, currentRight - 0.15f)
-                        val newB = ((currentBottom * hPx + dragAmount.y) / hPx).coerceIn(currentTop + 0.15f, 1f)
-                        currentOnCropChanged(newL, currentTop, currentRight, newB)
+                        cropBounds.left = ((cropBounds.left * wPx + dragAmount.x) / wPx).coerceIn(0f, cropBounds.right - 0.15f)
+                        cropBounds.bottom = ((cropBounds.bottom * hPx + dragAmount.y) / hPx).coerceIn(cropBounds.top + 0.15f, 1f)
                     }
                 }
         )
@@ -746,13 +755,17 @@ private fun CropOverlay(
         Box(
             modifier = Modifier
                 .size(touchSize)
-                .offset(w * right - touchSize / 2, h * bottom - touchSize / 2)
+                .offset {
+                    IntOffset(
+                        (cropBounds.right * wPx - halfTouchPx).roundToInt(),
+                        (cropBounds.bottom * hPx - halfTouchPx).roundToInt()
+                    )
+                }
                 .pointerInput(wPx, hPx) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val newR = ((currentRight * wPx + dragAmount.x) / wPx).coerceIn(currentLeft + 0.15f, 1f)
-                        val newB = ((currentBottom * hPx + dragAmount.y) / hPx).coerceIn(currentTop + 0.15f, 1f)
-                        currentOnCropChanged(currentLeft, currentTop, newR, newB)
+                        cropBounds.right = ((cropBounds.right * wPx + dragAmount.x) / wPx).coerceIn(cropBounds.left + 0.15f, 1f)
+                        cropBounds.bottom = ((cropBounds.bottom * hPx + dragAmount.y) / hPx).coerceIn(cropBounds.top + 0.15f, 1f)
                     }
                 }
         )
@@ -777,11 +790,9 @@ private fun getValueFromDisplay(tab: String, displayVal: Int): Float {
     }
 }
 
-private fun getAdjustedColorMatrix(brightness: Float, contrast: Float, saturation: Float): ColorMatrix {
+private fun buildColorMatrixValues(brightness: Float, contrast: Float, saturation: Float): FloatArray {
     val s = saturation
     val c = contrast
-    val b = brightness
-
     val lumR = 0.213f
     val lumG = 0.715f
     val lumB = 0.072f
@@ -798,15 +809,13 @@ private fun getAdjustedColorMatrix(brightness: Float, contrast: Float, saturatio
     val sgB = lumG * (1f - s)
     val sbB = lumB * (1f - s) + s
 
-    val o = b * 255f + 128f * (1f - c)
+    val o = brightness * 255f + 128f * (1f - c)
 
-    return ColorMatrix(
-        floatArrayOf(
-            c * sr, c * sg, c * sb, 0f, o,
-            c * srG, c * sgG, c * sbG, 0f, o,
-            c * srB, c * sgB, c * sbB, 0f, o,
-            0f, 0f, 0f, 1f, 0f
-        )
+    return floatArrayOf(
+        c * sr, c * sg, c * sb, 0f, o,
+        c * srG, c * sgG, c * sbG, 0f, o,
+        c * srB, c * sgB, c * sbB, 0f, o,
+        0f, 0f, 0f, 1f, 0f
     )
 }
 
@@ -830,41 +839,17 @@ private fun processBitmap(
 
     val cropped = Bitmap.createBitmap(original, x, y, w, h)
 
+    if (brightness == 0f && contrast == 1f && saturation == 1f) {
+        return cropped
+    }
+
     val adjusted = Bitmap.createBitmap(cropped.width, cropped.height, cropped.config ?: Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(adjusted)
-    val paint = android.graphics.Paint()
-
-    val s = saturation
-    val c = contrast
-    val b = brightness
-
-    val lumR = 0.213f
-    val lumG = 0.715f
-    val lumB = 0.072f
-
-    val sr = lumR * (1f - s) + s
-    val sg = lumG * (1f - s)
-    val sb = lumB * (1f - s)
-
-    val srG = lumR * (1f - s)
-    val sgG = lumG * (1f - s) + s
-    val sbG = lumB * (1f - s)
-
-    val srB = lumR * (1f - s)
-    val sgB = lumG * (1f - s)
-    val sbB = lumB * (1f - s) + s
-
-    val o = b * 255f + 128f * (1f - c)
-
-    val androidMatrix = android.graphics.ColorMatrix(
-        floatArrayOf(
-            c * sr, c * sg, c * sb, 0f, o,
-            c * srG, c * sgG, c * sbG, 0f, o,
-            c * srB, c * sgB, c * sbB, 0f, o,
-            0f, 0f, 0f, 1f, 0f
+    val paint = android.graphics.Paint().apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(
+            android.graphics.ColorMatrix(buildColorMatrixValues(brightness, contrast, saturation))
         )
-    )
-    paint.colorFilter = android.graphics.ColorMatrixColorFilter(androidMatrix)
+    }
     canvas.drawBitmap(cropped, 0f, 0f, paint)
 
     if (cropped != original && cropped != adjusted) {

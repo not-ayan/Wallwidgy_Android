@@ -9,15 +9,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.notayan.wallwidgy.MainActivity
-import okhttp3.OkHttpClient
+import com.notayan.wallwidgy.network.GitHubAsset
+import com.notayan.wallwidgy.network.NetworkModule
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 object UpdateManager {
     private const val CHANNEL_ID = "update_channel"
@@ -27,18 +32,14 @@ object UpdateManager {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
             pInfo.versionName ?: "1.0"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "1.0"
         }
     }
 
-    fun isNewerVersion(current: String, target: String): Boolean {
-        val cleanCurrent = current.trim().removePrefix("v").removePrefix("V")
-        val cleanTarget = target.trim().removePrefix("v").removePrefix("V")
-        
-        val currentParts = cleanCurrent.split(".").mapNotNull { it.toIntOrNull() }
-        val targetParts = cleanTarget.split(".").mapNotNull { it.toIntOrNull() }
-        
+    internal fun isNewerVersion(current: String, target: String): Boolean {
+        val currentParts = parseVersionParts(current)
+        val targetParts = parseVersionParts(target)
         val maxLength = maxOf(currentParts.size, targetParts.size)
         for (i in 0 until maxLength) {
             val currVal = currentParts.getOrNull(i) ?: 0
@@ -47,6 +48,64 @@ object UpdateManager {
             if (currVal > targetVal) return false
         }
         return false
+    }
+
+    private fun parseVersionParts(version: String): List<Int> {
+        val cleaned = version.trim().removePrefix("v").removePrefix("V")
+        val numericPrefix = cleaned.substringBefore("-")
+        return numericPrefix.split(".").mapNotNull { part ->
+            part.takeWhile { it.isDigit() }.toIntOrNull()
+        }
+    }
+
+    internal fun selectBestApkAsset(
+        assets: List<GitHubAsset>,
+        supportedAbis: Array<String> = Build.SUPPORTED_ABIS
+    ): GitHubAsset? {
+        val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        if (apkAssets.isEmpty()) return null
+        for (abi in supportedAbis) {
+            if (abi.isBlank()) continue
+            apkAssets.find { it.name.contains(abi, ignoreCase = true) }?.let { return it }
+        }
+        return apkAssets.find { it.name.contains("universal", ignoreCase = true) }
+            ?: apkAssets.firstOrNull()
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1.0) {
+            String.format(Locale.US, "%.1f MB", mb)
+        } else {
+            val kb = (bytes / 1024.0).coerceAtLeast(1.0)
+            String.format(Locale.US, "%.0f KB", kb)
+        }
+    }
+
+    fun formatReleaseDate(publishedAt: String?): String? {
+        if (publishedAt.isNullOrBlank()) return null
+        return publishedAt.substringBefore("T").takeIf { it.length == 10 }
+    }
+
+    fun canRequestPackageInstalls(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun openInstallPermissionSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
     }
 
     fun createNotificationChannel(context: Context) {
@@ -66,8 +125,8 @@ object UpdateManager {
         createNotificationChannel(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("navigate_to", "about")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("navigate_to", "update_available")
             putExtra("update_version", latestVersion)
             putExtra("update_url", downloadUrl)
         }
@@ -81,8 +140,8 @@ object UpdateManager {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Wallwidgy Update Available")
-            .setContentText("Version $latestVersion is available. Tap to download and install.")
+            .setContentTitle("Wallwidgy $latestVersion available")
+            .setContentText("Tap to view changelog and install update.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
@@ -91,41 +150,72 @@ object UpdateManager {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             ) {
-                val notificationManager = NotificationManagerCompat.from(context)
-                notificationManager.notify(NOTIFICATION_ID, builder.build())
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
             }
-        } catch (e: SecurityException) {
-            // Handled when notification permission is denied
+        } catch (_: SecurityException) {
+            // Notification permission denied
         }
     }
 
-    fun downloadApk(context: Context, downloadUrl: String, onProgress: (Int) -> Unit): File {
+    fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long, progress: Int) -> Unit
+    ): File {
         val request = Request.Builder().url(downloadUrl).build()
-        val client = OkHttpClient()
-        val response = client.newCall(request).execute()
-        if (!response.isSuccessful) throw IOException("Failed to download file: $response")
-        val body = response.body ?: throw IOException("Response body is null")
+        val client = NetworkModule.okHttpClient.newBuilder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        val call = client.newCall(request)
+        val tempFile = File(context.cacheDir, "update.apk.tmp")
+        val finalFile = File(context.cacheDir, "update.apk")
 
-        val file = File(context.cacheDir, "update.apk")
-        if (file.exists()) file.delete()
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code})")
+                val body = response.body ?: throw IOException("Empty response body")
 
-        val totalBytes = body.contentLength()
-        var bytesDownloaded = 0L
+                if (tempFile.exists()) tempFile.delete()
+                if (finalFile.exists()) finalFile.delete()
 
-        body.byteStream().use { input ->
-            file.outputStream().use { output ->
-                val buffer = ByteArray(8192)
-                var bytesRead = input.read(buffer)
-                while (bytesRead != -1) {
-                    output.write(buffer, 0, bytesRead)
-                    bytesDownloaded += bytesRead
-                    val progress = if (totalBytes > 0) (bytesDownloaded * 100 / totalBytes).toInt() else -1
-                    onProgress(progress)
-                    bytesRead = input.read(buffer)
+                val totalBytes = body.contentLength()
+                var bytesDownloaded = 0L
+
+                body.byteStream().use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buffer = ByteArray(16384)
+                        var bytesRead = input.read(buffer)
+                        var lastReportedProgress = -2
+                        var lastReportedBytes = 0L
+                        while (bytesRead != -1) {
+                            if (Thread.currentThread().isInterrupted) {
+                                throw CancellationException("Download canceled")
+                            }
+                            output.write(buffer, 0, bytesRead)
+                            bytesDownloaded += bytesRead
+                            val progress = if (totalBytes > 0) (bytesDownloaded * 100 / totalBytes).toInt().coerceIn(0, 100) else -1
+                            if (progress != lastReportedProgress || bytesDownloaded - lastReportedBytes >= 262_144L) {
+                                lastReportedProgress = progress
+                                lastReportedBytes = bytesDownloaded
+                                onProgress(bytesDownloaded, totalBytes, progress)
+                            }
+                            bytesRead = input.read(buffer)
+                        }
+                    }
                 }
+
+                if (!tempFile.renameTo(finalFile)) {
+                    tempFile.copyTo(finalFile, overwrite = true)
+                    tempFile.delete()
+                }
+                return finalFile
             }
+        } catch (t: Throwable) {
+            tempFile.delete()
+            if (t is CancellationException) throw t
+            throw t
         }
-        return file
     }
 
     fun installApk(context: Context, file: File) {

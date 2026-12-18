@@ -8,6 +8,7 @@ import com.notayan.wallwidgy.ui.icons.Circle
 import com.notayan.wallwidgy.ui.icons.CloudOff
 import com.notayan.wallwidgy.ui.icons.Code
 import com.notayan.wallwidgy.ui.icons.DeleteOutline
+import com.notayan.wallwidgy.ui.icons.DesktopWindows
 import com.notayan.wallwidgy.ui.icons.Download
 import com.notayan.wallwidgy.ui.icons.HelpOutline
 import com.notayan.wallwidgy.ui.icons.HighQuality
@@ -20,7 +21,6 @@ import com.notayan.wallwidgy.ui.icons.SaveAlt
 import com.notayan.wallwidgy.ui.icons.Schedule
 import com.notayan.wallwidgy.ui.icons.Shield
 import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
-import com.notayan.wallwidgy.ui.icons.Storage
 import com.notayan.wallwidgy.ui.icons.SystemUpdate
 import com.notayan.wallwidgy.ui.icons.Wallpaper
 import com.notayan.wallwidgy.ui.icons.WarningAmber
@@ -45,7 +45,6 @@ class AppIconsTest {
             Icons.Outlined.Palette,
             Icons.Outlined.Schedule,
             Icons.Outlined.Shield,
-            Icons.Outlined.Storage,
             Icons.Outlined.SystemUpdate,
             Icons.Outlined.WarningAmber,
             Icons.Outlined.Casino,
@@ -54,7 +53,8 @@ class AppIconsTest {
             Icons.Outlined.HighQuality,
             Icons.Outlined.SaveAlt,
             Icons.Outlined.StayCurrentPortrait,
-            Icons.Outlined.Wallpaper
+            Icons.Outlined.Wallpaper,
+            Icons.Outlined.DesktopWindows
         )
 
         icons.forEach { icon ->
