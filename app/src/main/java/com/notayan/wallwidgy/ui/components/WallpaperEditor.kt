@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +81,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val EditorAdjustmentTabs = listOf("Brightness", "Contrast", "Saturation")
-private val EditorModeTabs = listOf("Adjust", "Effects")
+private val EditorModeTabs = listOf("Effects", "Adjust", "Crop")
 
 @Stable
 private class CropBoundsState {
@@ -112,6 +113,7 @@ fun WallpaperEditor(
     var isProcessing by remember { mutableStateOf(false) }
     var editorMode by remember { mutableStateOf("Effects") }
     var activeTab by remember { mutableStateOf("Brightness") }
+    var isComparingOriginal by remember { mutableStateOf(false) }
 
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -119,6 +121,14 @@ fun WallpaperEditor(
     var effectConfig by remember { mutableStateOf(WallpaperEffectConfig()) }
 
     val cropBounds = remember(bitmap) { CropBoundsState() }
+    val hasChanges = brightness != 0f ||
+        contrast != 1f ||
+        saturation != 1f ||
+        effectConfig.effect != WallpaperEffect.None ||
+        cropBounds.left > 0.001f ||
+        cropBounds.top > 0.001f ||
+        cropBounds.right < 0.999f ||
+        cropBounds.bottom < 0.999f
 
     val basePreviewBitmap by produceState<Bitmap?>(initialValue = null, key1 = bitmap, key2 = layout.widthDp, key3 = layout.heightDp) {
         value = withContext(Dispatchers.Default) {
@@ -245,15 +255,24 @@ fun WallpaperEditor(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    EditorTopBar(onCancel = onCancel, horizontalPadding = layout.horizontalPadding)
+                    EditorTopBar(
+                        onCancel = onCancel,
+                        hasChanges = hasChanges,
+                        onResetAll = onResetAll,
+                        horizontalPadding = layout.horizontalPadding
+                    )
                     EditorPreviewCanvas(
                         sourceWidth = bitmap.width,
                         sourceHeight = bitmap.height,
-                        previewBitmap = previewImageBitmap,
-                        brightness = brightness,
-                        contrast = contrast,
-                        saturation = saturation,
+                        previewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap,
+                        brightness = if (isComparingOriginal) 0f else brightness,
+                        contrast = if (isComparingOriginal) 1f else contrast,
+                        saturation = if (isComparingOriginal) 1f else saturation,
                         cropBounds = cropBounds,
+                        showCropOverlay = editorMode == "Crop",
+                        isComparingOriginal = isComparingOriginal,
+                        canCompare = hasChanges && editorMode != "Crop",
+                        onCompareChange = { isComparingOriginal = it },
                         accentColor = accentColor,
                         modifier = Modifier
                             .weight(1f)
@@ -302,21 +321,30 @@ fun WallpaperEditor(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                EditorTopBar(onCancel = onCancel, horizontalPadding = layout.horizontalPadding)
+                EditorTopBar(
+                    onCancel = onCancel,
+                    hasChanges = hasChanges,
+                    onResetAll = onResetAll,
+                    horizontalPadding = layout.horizontalPadding
+                )
 
                 EditorPreviewCanvas(
                     sourceWidth = bitmap.width,
                     sourceHeight = bitmap.height,
-                    previewBitmap = previewImageBitmap,
-                    brightness = brightness,
-                    contrast = contrast,
-                    saturation = saturation,
+                    previewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap,
+                    brightness = if (isComparingOriginal) 0f else brightness,
+                    contrast = if (isComparingOriginal) 1f else contrast,
+                    saturation = if (isComparingOriginal) 1f else saturation,
                     cropBounds = cropBounds,
+                    showCropOverlay = editorMode == "Crop",
+                    isComparingOriginal = isComparingOriginal,
+                    canCompare = hasChanges && editorMode != "Crop",
+                    onCompareChange = { isComparingOriginal = it },
                     accentColor = accentColor,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
                 )
 
                 Surface(
@@ -388,7 +416,26 @@ private fun EditorControlsPanel(
                 onSelectTab = onSelectMode
             )
 
-            if (editorMode == "Adjust") {
+            if (editorMode == "Crop") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Drag the corner handles to crop",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    WallSecondaryPillButton(
+                        text = "Reset crop",
+                        onClick = onResetAll,
+                        modifier = Modifier
+                    )
+                }
+            } else if (editorMode == "Adjust") {
                 AdjustmentTabSelector(
                     tabs = EditorAdjustmentTabs,
                     activeTab = activeTab,
@@ -524,6 +571,8 @@ private fun EditorControlsPanel(
 @Composable
 private fun EditorTopBar(
     onCancel: () -> Unit,
+    hasChanges: Boolean,
+    onResetAll: () -> Unit,
     horizontalPadding: Dp
 ) {
     val tokens = WallTheme.tokens
@@ -531,21 +580,33 @@ private fun EditorTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = horizontalPadding, vertical = 12.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Edit wallpaper",
+            text = "Studio",
             color = tokens.textPrimary,
             style = MaterialTheme.typography.titleLarge
         )
 
-        WallCircleIconButton(
-            icon = Icons.Outlined.Close,
-            contentDescription = "Cancel editing",
-            onClick = onCancel
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (hasChanges) {
+                WallCircleIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = "Reset all",
+                    onClick = onResetAll
+                )
+            }
+            WallCircleIconButton(
+                icon = Icons.Outlined.Close,
+                contentDescription = "Cancel editing",
+                onClick = onCancel
+            )
+        }
     }
 }
 
@@ -558,9 +619,14 @@ private fun EditorPreviewCanvas(
     contrast: Float,
     saturation: Float,
     cropBounds: CropBoundsState,
+    showCropOverlay: Boolean,
+    isComparingOriginal: Boolean,
+    canCompare: Boolean,
+    onCompareChange: (Boolean) -> Unit,
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val tokens = WallTheme.tokens
     val colorFilter = remember(brightness, contrast, saturation) {
         ColorFilter.colorMatrix(ColorMatrix(buildColorMatrixValues(brightness, contrast, saturation)))
     }
@@ -570,8 +636,9 @@ private fun EditorPreviewCanvas(
         contentAlignment = Alignment.Center
     ) {
         val bitmapRatio = sourceWidth.toFloat() / sourceHeight.toFloat().coerceAtLeast(1f)
-        val maxAvailableWidth = (maxWidth - 24.dp).coerceAtLeast(64.dp)
-        val maxAvailableHeight = (maxHeight - 24.dp).coerceAtLeast(64.dp)
+        val pad = if (showCropOverlay) 24.dp else 4.dp
+        val maxAvailableWidth = (maxWidth - pad).coerceAtLeast(64.dp)
+        val maxAvailableHeight = (maxHeight - pad).coerceAtLeast(64.dp)
 
         val containerRatio = maxAvailableWidth.value / maxAvailableHeight.value
         val (imageWidth, imageHeight) = if (bitmapRatio > containerRatio) {
@@ -581,7 +648,21 @@ private fun EditorPreviewCanvas(
         }
 
         Box(
-            modifier = Modifier.size(imageWidth + 24.dp, imageHeight + 24.dp),
+            modifier = Modifier
+                .size(imageWidth + pad, imageHeight + pad)
+                .then(
+                    if (canCompare) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    onCompareChange(true)
+                                    tryAwaitRelease()
+                                    onCompareChange(false)
+                                }
+                            )
+                        }
+                    } else Modifier
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (previewBitmap != null) {
@@ -598,12 +679,45 @@ private fun EditorPreviewCanvas(
                 CircularProgressIndicator(color = accentColor)
             }
 
-            CropOverlay(
-                cropBounds = cropBounds,
-                modifier = Modifier
-                    .size(imageWidth, imageHeight)
-                    .align(Alignment.Center)
-            )
+            if (showCropOverlay) {
+                CropOverlay(
+                    cropBounds = cropBounds,
+                    modifier = Modifier
+                        .size(imageWidth, imageHeight)
+                        .align(Alignment.Center)
+                )
+            } else if (isComparingOriginal) {
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.pill),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                ) {
+                    Text(
+                        text = "Original",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            } else if (canCompare) {
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.pill),
+                    color = Color.Black.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                ) {
+                    Text(
+                        text = "Hold to compare",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textPrimary.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
         }
     }
 }

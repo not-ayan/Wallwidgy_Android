@@ -7,6 +7,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sin
@@ -18,22 +19,22 @@ enum class WallpaperEffect(
     val defaultScale: Float,
     val supportsScale: Boolean
 ) {
-    None("None", 0f, 0.5f, false),
-    Fluted("Fluted", 0.72f, 0.48f, true),
-    GlassH("Ribbed H", 0.68f, 0.48f, true),
-    Liquid("Liquid", 0.58f, 0.42f, true),
-    Blur("Blur", 0.55f, 0.5f, false),
+    None("Original", 0f, 0.5f, false),
     Atmosphere("Atmosphere", 0.70f, 0.5f, false),
-    Progressive("Grad Blur", 0.75f, 0.5f, false),
-    Dots("Dot Matrix", 0.62f, 0.45f, true),
-    Grain("Grain", 0.52f, 0.5f, false),
-    Scanlines("Scanlines", 0.50f, 0.5f, true)
+    Fluted("Fluted Glass", 0.72f, 0.45f, true),
+    GlassH("Ribbed H", 0.65f, 0.45f, true),
+    Progressive("Grad Blur", 0.72f, 0.5f, false),
+    Blur("Soft Blur", 0.55f, 0.5f, false),
+    Liquid("Liquid Glass", 0.52f, 0.38f, true),
+    Dots("Dot Matrix", 0.52f, 0.52f, true),
+    Grain("Film Grain", 0.50f, 0.5f, false),
+    Scanlines("CRT Lines", 0.42f, 0.55f, true)
 }
 
 data class WallpaperEffectConfig(
     val effect: WallpaperEffect = WallpaperEffect.None,
     val intensity: Float = 0.72f,
-    val scale: Float = 0.48f
+    val scale: Float = 0.45f
 )
 
 fun applyWallpaperEffect(
@@ -49,12 +50,12 @@ fun applyWallpaperEffect(
     )
     return when (safeConfig.effect) {
         WallpaperEffect.None -> source
+        WallpaperEffect.Atmosphere -> applyAtmosphereEffect(source, safeConfig.intensity)
         WallpaperEffect.Fluted -> applyFlutedGlass(source, safeConfig.intensity, safeConfig.scale, horizontal = false)
         WallpaperEffect.GlassH -> applyFlutedGlass(source, safeConfig.intensity, safeConfig.scale, horizontal = true)
-        WallpaperEffect.Liquid -> applyLiquidGlass(source, safeConfig.intensity, safeConfig.scale)
-        WallpaperEffect.Blur -> applyFastBlur(source, radiusPx = (6 + safeConfig.intensity * 42f).toInt())
-        WallpaperEffect.Atmosphere -> applyAtmosphereEffect(source, safeConfig.intensity)
         WallpaperEffect.Progressive -> applyProgressiveBlur(source, safeConfig.intensity)
+        WallpaperEffect.Blur -> applySoftBlur(source, safeConfig.intensity)
+        WallpaperEffect.Liquid -> applyLiquidGlass(source, safeConfig.intensity, safeConfig.scale)
         WallpaperEffect.Dots -> applyDotMatrixEffect(source, safeConfig.intensity, safeConfig.scale)
         WallpaperEffect.Grain -> applyGrainVignetteEffect(source, safeConfig.intensity)
         WallpaperEffect.Scanlines -> applyScanlinesEffect(source, safeConfig.intensity, safeConfig.scale)
@@ -62,8 +63,11 @@ fun applyWallpaperEffect(
 }
 
 /**
- * Optical cylindrical-lens fluted / reeded glass inspired by architectural glass panels:
- * refracts pixels across each rib with dark recessed edge grooves and subtle glass sheen.
+ * Optical cylindrical-lens fluted / reeded glass with:
+ * - soft optical pre-diffusion (like real frosted architectural glass)
+ * - bilinear sub-pixel sampling (zero jagged aliasing)
+ * - asymmetric cylindrical rim lighting + crisp thin dark groove between ribs
+ * - subtle chromatic RGB edge dispersion
  */
 private fun applyFlutedGlass(
     source: Bitmap,
@@ -73,23 +77,23 @@ private fun applyFlutedGlass(
 ): Bitmap {
     val w = source.width
     val h = source.height
+    // Pre-soften subtly so refraction reads as smooth thick glass rather than jagged slices
+    val softened = applyFastBlur(source, radiusPx = (3 + intensity * 10f).toInt())
     val srcPixels = IntArray(w * h)
     val dstPixels = IntArray(w * h)
-    source.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    softened.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    if (softened !== source) softened.recycle()
 
     val ribCount = if (horizontal) {
-        (16f + scale * 44f).coerceIn(12f, 64f)
+        (16f + scale * 40f).coerceIn(12f, 60f)
     } else {
-        (12f + scale * 38f).coerceIn(10f, 56f)
+        (14f + scale * 36f).coerceIn(10f, 54f)
     }
     val axisLen = if (horizontal) h.toFloat() else w.toFloat()
-    val ribSizePx = (axisLen / ribCount).coerceAtLeast(4f)
-    val bendStrength = ribSizePx * (0.45f + intensity * 1.15f)
-    val grooveStrength = 0.42f + intensity * 0.46f
-    val sheenStrength = 0.06f + intensity * 0.14f
-    val chromaShiftPx = (1.0f + intensity * 2.4f)
+    val ribSizePx = (axisLen / ribCount).coerceAtLeast(6f)
+    val bendStrength = ribSizePx * (0.48f + intensity * 0.95f)
+    val chromaShiftPx = 0.6f + intensity * 1.8f
 
-    // Precompute 1D lookup tables along the rib axis for huge speedup
     val axisCount = if (horizontal) h else w
     val sampleOffset = FloatArray(axisCount)
     val shadeMul = FloatArray(axisCount)
@@ -102,19 +106,21 @@ private fun applyFlutedGlass(
         val t = frac * 2f - 1f // -1..1 centered in rib
         val absT = abs(t)
 
-        // Smooth cylindrical lens curve with sharper edge refraction like real reeded glass
-        val lens = t * (0.55f + 0.45f * t * t)
+        // Smooth cylindrical normal curve (stronger bend right near the curved rib edge)
+        val lens = sin(t * (PI.toFloat() * 0.48f)) * (0.65f + 0.35f * t * t)
         sampleOffset[i] = -lens * bendStrength
 
-        // Dark vertical/horizontal recessed groove between ribs
-        val edge = smoothstep(0.68f, 1.0f, absT)
-        shadeMul[i] = (1f - edge * grooveStrength).coerceIn(0.08f, 1f)
+        // Fine, clean architectural groove strictly at the seam between glass ribs
+        val seam = smoothstep(0.84f, 1.0f, absT)
+        // Subtle asymmetric shadow on right side of cylinder for real 3D thickness
+        val cylinderShade = 0.92f + 0.08f * cos(t * 1.35f) - (t.coerceAtLeast(0f) * 0.14f * intensity)
+        shadeMul[i] = (cylinderShade * (1f - seam * (0.42f + intensity * 0.34f))).coerceIn(0.18f, 1.05f)
 
-        // Subtle off-center specular highlight inside each glass cylinder
-        val sDist = t + 0.28f
-        sheenAdd[i] = exp(-sDist * sDist * 11f) * sheenStrength * 255f
+        // Crisp translucent specular highlight along left curvature of each glass rib
+        val rimDist = t + 0.56f
+        sheenAdd[i] = (exp(-rimDist * rimDist * 28f) * (0.09f + intensity * 0.16f) * 255f) +
+            (exp(-(t + 0.12f) * (t + 0.12f) * 7f) * (0.02f + intensity * 0.04f) * 255f)
 
-        // Slight optical chromatic dispersion toward rib edges
         chromaOffset[i] = lens * chromaShiftPx
     }
 
@@ -127,35 +133,36 @@ private fun applyFlutedGlass(
             val shade = shadeMul[idx]
             val sheen = sheenAdd[idx]
 
-            val sxR: Int
-            val sxG: Int
-            val sxB: Int
-            val syR: Int
-            val syG: Int
-            val syB: Int
-
+            val r: Float
+            val g: Float
+            val b: Float
             if (horizontal) {
-                sxR = x; sxG = x; sxB = x
-                syG = (y + off).toInt().coerceIn(0, h - 1)
-                syR = (y + off + cOff).toInt().coerceIn(0, h - 1)
-                syB = (y + off - cOff).toInt().coerceIn(0, h - 1)
+                val fy = y + off
+                val fx = x.toFloat()
+                r = sampleBilinearChannel(srcPixels, w, h, fx, fy + cOff, 16)
+                g = sampleBilinearChannel(srcPixels, w, h, fx, fy, 8)
+                b = sampleBilinearChannel(srcPixels, w, h, fx, fy - cOff, 0)
             } else {
-                syR = y; syG = y; syB = y
-                sxG = (x + off).toInt().coerceIn(0, w - 1)
-                sxR = (x + off + cOff).toInt().coerceIn(0, w - 1)
-                sxB = (x + off - cOff).toInt().coerceIn(0, w - 1)
+                val fx = x + off
+                val fy = y.toFloat()
+                r = sampleBilinearChannel(srcPixels, w, h, fx + cOff, fy, 16)
+                g = sampleBilinearChannel(srcPixels, w, h, fx, fy, 8)
+                b = sampleBilinearChannel(srcPixels, w, h, fx - cOff, fy, 0)
             }
 
-            val r = (((srcPixels[syR * w + sxR] ushr 16) and 0xFF) * shade + sheen).toInt().coerceIn(0, 255)
-            val g = (((srcPixels[syG * w + sxG] ushr 8) and 0xFF) * shade + sheen).toInt().coerceIn(0, 255)
-            val b = ((srcPixels[syB * w + sxB] and 0xFF) * shade + sheen).toInt().coerceIn(0, 255)
-            dstPixels[rowOffset + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            val ri = (r * shade + sheen).toInt().coerceIn(0, 255)
+            val gi = (g * shade + sheen).toInt().coerceIn(0, 255)
+            val bi = (b * shade + sheen).toInt().coerceIn(0, 255)
+            dstPixels[rowOffset + x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
         }
     }
 
     return Bitmap.createBitmap(dstPixels, w, h, Bitmap.Config.ARGB_8888)
 }
 
+/**
+ * Silky frosted liquid glass using gentle layered waves over a softened base + bilinear sampling.
+ */
 private fun applyLiquidGlass(
     source: Bitmap,
     intensity: Float,
@@ -163,29 +170,34 @@ private fun applyLiquidGlass(
 ): Bitmap {
     val w = source.width
     val h = source.height
+    val softened = applyFastBlur(source, radiusPx = (5 + intensity * 14f).toInt())
     val srcPixels = IntArray(w * h)
     val dstPixels = IntArray(w * h)
-    source.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    softened.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    if (softened !== source) softened.recycle()
 
-    val freq = (3f + scale * 9f) * (2f * PI.toFloat())
-    val ampX = w * (0.008f + intensity * 0.032f)
+    val twoPi = (2.0 * PI).toFloat()
+    val f1 = (1.6f + scale * 3.8f) * twoPi
+    val f2 = (3.2f + scale * 6.4f) * twoPi
+    val ampX = w * (0.008f + intensity * 0.028f)
     val ampY = h * (0.006f + intensity * 0.022f)
 
-    val sinY = FloatArray(h) { y -> sin((y.toFloat() / h) * freq) }
-    val sinX = FloatArray(w) { x -> sin((x.toFloat() / w) * (freq * 0.85f)) }
+    val sinY1 = FloatArray(h) { y -> sin((y.toFloat() / h) * f1) }
+    val sinY2 = FloatArray(h) { y -> sin((y.toFloat() / h) * f2 + 1.1f) }
+    val cosX1 = FloatArray(w) { x -> cos((x.toFloat() / w) * f1 * 0.9f) }
+    val cosX2 = FloatArray(w) { x -> cos((x.toFloat() / w) * f2 * 0.7f + 0.6f) }
 
     for (y in 0 until h) {
         val row = y * w
-        val wy = sinY[y]
+        val wy = sinY1[y] * 0.7f + sinY2[y] * 0.3f
         for (x in 0 until w) {
-            val wx = sinX[x]
-            val sx = (x + wy * ampX + wx * ampX * 0.35f).toInt().coerceIn(0, w - 1)
-            val sy = (y + wx * ampY + wy * ampY * 0.25f).toInt().coerceIn(0, h - 1)
-            val p = srcPixels[sy * w + sx]
-            val highlight = ((wx * wy).coerceAtLeast(0f) * intensity * 26f).toInt()
-            val r = (((p ushr 16) and 0xFF) + highlight).coerceIn(0, 255)
-            val g = (((p ushr 8) and 0xFF) + highlight).coerceIn(0, 255)
-            val b = ((p and 0xFF) + highlight).coerceIn(0, 255)
+            val wx = cosX1[x] * 0.7f + cosX2[x] * 0.3f
+            val sx = x + wy * ampX
+            val sy = y + wx * ampY
+            val sheen = ((wy * wx + 0.45f).coerceIn(0f, 1f) * intensity * 18f)
+            val r = (sampleBilinearChannel(srcPixels, w, h, sx, sy, 16) + sheen).toInt().coerceIn(0, 255)
+            val g = (sampleBilinearChannel(srcPixels, w, h, sx, sy, 8) + sheen).toInt().coerceIn(0, 255)
+            val b = (sampleBilinearChannel(srcPixels, w, h, sx, sy, 0) + sheen).toInt().coerceIn(0, 255)
             dstPixels[row + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
     }
@@ -223,6 +235,24 @@ private fun applyAtmosphereEffect(
 }
 
 /**
+ * Soft creamy blur with a subtle saturation lift so colors stay rich.
+ */
+private fun applySoftBlur(
+    source: Bitmap,
+    intensity: Float
+): Bitmap {
+    val blurred = applyFastBlur(source, radiusPx = (8 + intensity * 42f).toInt())
+    val out = Bitmap.createBitmap(blurred.width, blurred.height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.08f) })
+    }
+    canvas.drawBitmap(blurred, 0f, 0f, paint)
+    if (blurred !== source) blurred.recycle()
+    return out
+}
+
+/**
  * Clear top/subject fading smoothly into deep frosted blur at the bottom for icons/widgets.
  */
 private fun applyProgressiveBlur(
@@ -231,28 +261,27 @@ private fun applyProgressiveBlur(
 ): Bitmap {
     val w = source.width
     val h = source.height
-    val blurred = applyFastBlur(source, radiusPx = (12 + intensity * 44f).toInt())
+    val blurred = applyAtmosphereEffect(source, (0.45f + intensity * 0.45f).coerceIn(0f, 1f))
     val srcPixels = IntArray(w * h)
     val blurPixels = IntArray(w * h)
     source.getPixels(srcPixels, 0, w, 0, 0, w, h)
     blurred.getPixels(blurPixels, 0, w, 0, 0, w, h)
     if (blurred !== source) blurred.recycle()
 
-    val startFrac = 0.22f
-    val endFrac = 0.86f
+    val startFrac = 0.25f
+    val endFrac = 0.88f
     for (y in 0 until h) {
         val yf = y.toFloat() / h.coerceAtLeast(1)
-        val t = smoothstep(startFrac, endFrac, yf) * (0.65f + intensity * 0.35f)
+        val t = smoothstep(startFrac, endFrac, yf) * (0.72f + intensity * 0.28f)
         val invT = 1f - t
-        val dim = 1f - t * intensity * 0.22f
         val row = y * w
         for (x in 0 until w) {
             val idx = row + x
             val s = srcPixels[idx]
             val b = blurPixels[idx]
-            val r = ((((s ushr 16) and 0xFF) * invT + ((b ushr 16) and 0xFF) * t) * dim).toInt().coerceIn(0, 255)
-            val g = ((((s ushr 8) and 0xFF) * invT + ((b ushr 8) and 0xFF) * t) * dim).toInt().coerceIn(0, 255)
-            val bl = (((s and 0xFF) * invT + (b and 0xFF) * t) * dim).toInt().coerceIn(0, 255)
+            val r = (((s ushr 16) and 0xFF) * invT + ((b ushr 16) and 0xFF) * t).toInt().coerceIn(0, 255)
+            val g = (((s ushr 8) and 0xFF) * invT + ((b ushr 8) and 0xFF) * t).toInt().coerceIn(0, 255)
+            val bl = ((s and 0xFF) * invT + (b and 0xFF) * t).toInt().coerceIn(0, 255)
             srcPixels[idx] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
         }
     }
@@ -260,24 +289,25 @@ private fun applyProgressiveBlur(
 }
 
 /**
- * Nothing OS inspired dot-matrix grid layered over a soft blur.
+ * Refined Nothing-style micro dot-matrix glass over a rich blurred atmosphere.
  */
 private fun applyDotMatrixEffect(
     source: Bitmap,
     intensity: Float,
     scale: Float
 ): Bitmap {
-    val blurred = applyFastBlur(source, radiusPx = (8 + intensity * 26f).toInt())
+    val blurred = applyAtmosphereEffect(source, (0.4f + intensity * 0.35f).coerceIn(0f, 1f))
     val w = blurred.width
     val h = blurred.height
     val pixels = IntArray(w * h)
     blurred.getPixels(pixels, 0, w, 0, 0, w, h)
     if (blurred !== source) blurred.recycle()
 
-    val cell = (10f + (1f - scale) * 18f).toInt().coerceAtLeast(6)
+    val cell = (6f + (1f - scale) * 14f).toInt().coerceAtLeast(5)
     val half = cell * 0.5f
-    val dotRadius = cell * (0.28f + intensity * 0.14f)
-    val darkenBg = 1f - (0.35f + intensity * 0.45f)
+    val dotRadius = cell * 0.34f
+    val gapDim = 1f - (0.12f + intensity * 0.26f)
+    val dotLift = 1f + intensity * 0.08f
 
     for (y in 0 until h) {
         val dy = (y % cell) + 0.5f - half
@@ -286,8 +316,8 @@ private fun applyDotMatrixEffect(
         for (x in 0 until w) {
             val dx = (x % cell) + 0.5f - half
             val dist = sqrt(dx * dx + dy2)
-            val mask = 1f - smoothstep(dotRadius * 0.72f, dotRadius, dist)
-            val mul = darkenBg + (1f - darkenBg) * mask
+            val mask = 1f - smoothstep(dotRadius * 0.55f, dotRadius, dist)
+            val mul = gapDim + (dotLift - gapDim) * mask
             val p = pixels[row + x]
             val r = (((p ushr 16) and 0xFF) * mul).toInt().coerceIn(0, 255)
             val g = (((p ushr 8) and 0xFF) * mul).toInt().coerceIn(0, 255)
@@ -305,13 +335,16 @@ private fun applyGrainVignetteEffect(
     val out = source.copy(Bitmap.Config.ARGB_8888, true)
     applyVignetteAndGrainInPlace(
         bitmap = out,
-        vignetteStrength = 0.25f + intensity * 0.40f,
-        grainStrength = 0.05f + intensity * 0.13f,
+        vignetteStrength = 0.20f + intensity * 0.32f,
+        grainStrength = 0.04f + intensity * 0.09f,
         dimFactor = 1f
     )
     return out
 }
 
+/**
+ * Smooth sine-wave CRT scanlines with subtle vignette (never harsh square-wave stripes).
+ */
 private fun applyScanlinesEffect(
     source: Bitmap,
     intensity: Float,
@@ -322,21 +355,22 @@ private fun applyScanlinesEffect(
     val pixels = IntArray(w * h)
     source.getPixels(pixels, 0, w, 0, 0, w, h)
 
-    val period = (4 + ((1f - scale) * 10f).toInt()).coerceAtLeast(3)
-    val darkLine = 1f - (0.18f + intensity * 0.52f)
+    val period = (4f + (1f - scale) * 10f).coerceAtLeast(3.5f)
+    val depth = 0.10f + intensity * 0.26f
     val cx = w * 0.5f
     val cy = h * 0.5f
-    val maxDist2 = cx * cx + cy * cy
+    val maxDist2 = (cx * cx + cy * cy).coerceAtLeast(1f)
+    val twoPi = (2.0 * PI).toFloat()
 
     for (y in 0 until h) {
-        val isGap = (y % period) < (period / 2)
-        val lineMul = if (isGap) darkLine else 1f
+        val wave = (sin(y / period * twoPi) * 0.5f + 0.5f)
+        val lineMul = 1f - wave * depth
         val dy = y - cy
         val dy2 = dy * dy
         val row = y * w
         for (x in 0 until w) {
             val dx = x - cx
-            val vig = 1f - ((dx * dx + dy2) / maxDist2) * (0.22f + intensity * 0.25f)
+            val vig = 1f - ((dx * dx + dy2) / maxDist2) * (0.18f + intensity * 0.22f)
             val mul = (lineMul * vig).coerceIn(0f, 1f)
             val p = pixels[row + x]
             val r = (((p ushr 16) and 0xFF) * mul).toInt().coerceIn(0, 255)
@@ -372,9 +406,8 @@ private fun applyVignetteAndGrainInPlace(
         for (x in 0 until w) {
             val dx = x - cx
             val d2 = (dx * dx + dy2) / maxDist2
-            val vig = (1f - d2 * vignetteStrength).coerceIn(0.2f, 1f) * dimFactor
+            val vig = (1f - d2 * vignetteStrength).coerceIn(0.22f, 1f) * dimFactor
 
-            // Fast xorshift32 noise
             seed = seed xor (seed shl 13)
             seed = seed xor (seed ushr 17)
             seed = seed xor (seed shl 5)
@@ -390,15 +423,37 @@ private fun applyVignetteAndGrainInPlace(
     bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
 }
 
-/**
- * Fast O(W*H) 3-pass separable box blur approximating a creamy Gaussian blur.
- * Works identically on every Android API level with zero native/RenderScript deps.
- */
+private fun sampleBilinearChannel(
+    pixels: IntArray,
+    w: Int,
+    h: Int,
+    fx: Float,
+    fy: Float,
+    shift: Int
+): Float {
+    val cx = fx.coerceIn(0f, (w - 1).toFloat())
+    val cy = fy.coerceIn(0f, (h - 1).toFloat())
+    val x0 = cx.toInt()
+    val y0 = cy.toInt()
+    val x1 = (x0 + 1).coerceAtMost(w - 1)
+    val y1 = (y0 + 1).coerceAtMost(h - 1)
+    val tx = cx - x0
+    val ty = cy - y0
+
+    val p00 = (pixels[y0 * w + x0] ushr shift) and 0xFF
+    val p10 = (pixels[y0 * w + x1] ushr shift) and 0xFF
+    val p01 = (pixels[y1 * w + x0] ushr shift) and 0xFF
+    val p11 = (pixels[y1 * w + x1] ushr shift) and 0xFF
+
+    val top = p00 + (p10 - p00) * tx
+    val bot = p01 + (p11 - p01) * tx
+    return top + (bot - top) * ty
+}
+
 private fun applyFastBlur(source: Bitmap, radiusPx: Int): Bitmap {
     if (radiusPx <= 1) return source
     val origW = source.width
     val origH = source.height
-    // Downscale moderately for huge speed & creamier wide blur
     val downFactor = when {
         maxOf(origW, origH) > 1400 -> 4
         maxOf(origW, origH) > 800 -> 3
