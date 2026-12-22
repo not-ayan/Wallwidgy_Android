@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v1.6)"
+        description: "Release tag name (e.g. v2.0)"
         required: true
-        default: "v1.6"
+        default: "v2.0"
 
 permissions:
   contents: write
@@ -42,10 +42,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testNormalDebugUnitTest
 
       - name: Build Release APKs
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleNormalRelease
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -58,7 +58,7 @@ jobs:
             TAG_NAME="${{ inputs.tag }}"
           fi
           mkdir -p release-apks
-          for apk in app/build/outputs/apk/release/*.apk; do
+          for apk in app/build/outputs/apk/normal/release/*.apk; do
             base=$(basename "$apk")
             case "$base" in
               *universal*) cp "$apk" "release-apks/Wallwidgy-${TAG_NAME}-all-universal-release.apk" ;;

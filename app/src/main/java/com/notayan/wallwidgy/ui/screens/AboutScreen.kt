@@ -491,35 +491,39 @@ private enum class AboutSectionKey {
     Legal
 }
 
-private val WideAboutSections = listOf(
-    AboutSectionKey.Updates,
-    AboutSectionKey.Count,
-    AboutSectionKey.FeedPreview,
-    AboutSectionKey.Sources,
-    AboutSectionKey.Network,
-    AboutSectionKey.Platform,
-    AboutSectionKey.SmartSearch,
-    AboutSectionKey.Creator,
-    AboutSectionKey.Appearance,
-    AboutSectionKey.Diagnostics,
-    AboutSectionKey.Api,
-    AboutSectionKey.Legal
-)
+private val WideAboutSections = buildList {
+    add(AboutSectionKey.Updates)
+    add(AboutSectionKey.Count)
+    add(AboutSectionKey.FeedPreview)
+    add(AboutSectionKey.Sources)
+    add(AboutSectionKey.Network)
+    add(AboutSectionKey.Platform)
+    if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) {
+        add(AboutSectionKey.SmartSearch)
+    }
+    add(AboutSectionKey.Creator)
+    add(AboutSectionKey.Appearance)
+    add(AboutSectionKey.Diagnostics)
+    add(AboutSectionKey.Api)
+    add(AboutSectionKey.Legal)
+}
 
-private val CompactAboutSections = listOf(
-    AboutSectionKey.Updates,
-    AboutSectionKey.Count,
-    AboutSectionKey.FeedPreview,
-    AboutSectionKey.Sources,
-    AboutSectionKey.Network,
-    AboutSectionKey.SmartSearch,
-    AboutSectionKey.Appearance,
-    AboutSectionKey.Platform,
-    AboutSectionKey.Diagnostics,
-    AboutSectionKey.Creator,
-    AboutSectionKey.Api,
-    AboutSectionKey.Legal
-)
+private val CompactAboutSections = buildList {
+    add(AboutSectionKey.Updates)
+    add(AboutSectionKey.Count)
+    add(AboutSectionKey.FeedPreview)
+    add(AboutSectionKey.Sources)
+    add(AboutSectionKey.Network)
+    if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) {
+        add(AboutSectionKey.SmartSearch)
+    }
+    add(AboutSectionKey.Appearance)
+    add(AboutSectionKey.Platform)
+    add(AboutSectionKey.Diagnostics)
+    add(AboutSectionKey.Creator)
+    add(AboutSectionKey.Api)
+    add(AboutSectionKey.Legal)
+}
 
 @Composable
 private fun AboutSectionContent(
@@ -726,7 +730,9 @@ private fun VersionUpdatesSection(
                 }
             }
 
-            when (updateState) {
+            if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) {
+                StatusBadgePill(label = "F-Droid", color = tokens.textSecondary)
+            } else when (updateState) {
                 is UpdateState.Checking -> {
                     CircularProgressIndicator(
                         color = tokens.accent,
@@ -745,6 +751,16 @@ private fun VersionUpdatesSection(
                 }
                 else -> {}
             }
+        }
+
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Updates for this build are delivered through F-Droid.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+            return@WallHairlineCard
         }
 
         when (val state = updateState) {
@@ -1945,13 +1961,13 @@ private fun LegalSection() {
                 LegalRow(
                     icon = Icons.Outlined.Info,
                     title = "Privacy",
-                    description = "No personal data is collected beyond anonymous app analytics."
+                    description = "No ads, tracking, or third-party analytics SDKs are included."
                 )
                 WallHairlineDivider()
                 LegalRow(
                     icon = Icons.Outlined.Link,
-                    title = "Terms",
-                    description = "Provided as-is without warranty."
+                    title = "License",
+                    description = "Open source under the MIT License. Provided as-is without warranty."
                 )
             }
         }

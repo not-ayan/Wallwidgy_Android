@@ -317,8 +317,8 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         val queried = if (query.isEmpty()) {
             filtered
         } else {
-            val engine = searchEngine
-            if (useSemantic && engine != null) {
+            val engine = if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) searchEngine else null
+            if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH && useSemantic && engine != null) {
                 val queryEmbedding = engine.embed(query)
                 if (queryEmbedding != null) {
                     filtered.map { wallpaper ->
@@ -1242,6 +1242,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     private var autoCheckedThisSession = false
 
     fun checkForUpdates(context: Context, showNotification: Boolean = false) {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) return
         if (showNotification && autoCheckedThisSession) return
         if (showNotification) autoCheckedThisSession = true
 
@@ -1253,7 +1254,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                 val skippedVersion = favoritesRepository.skippedUpdateVersion.first()
                 val nextState = withContext(Dispatchers.IO) {
                     val release = NetworkModule.fetchLatestRelease(
-                        "https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest"
+                        com.notayan.wallwidgy.update.UpdateManager.LATEST_RELEASE_URL
                     )
                     val currentVersion = com.notayan.wallwidgy.update.UpdateManager.getCurrentVersion(appContext)
                     val targetVersion = release.tagName
@@ -1311,6 +1312,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun openUpdateScreen() {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) return
         _showUpdatePromptSheet.value = true
     }
 
@@ -1326,6 +1328,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun startDownload(context: Context, downloadUrl: String) {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) return
         val info = (_updateState.value as? UpdateState.UpdateAvailable) ?: _latestUpdateInfo.value
         val latestVer = info?.latestVersion ?: ""
         val totalExpected = info?.assetSizeBytes ?: 0L
@@ -1377,6 +1380,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun installUpdate(context: Context, file: File) {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SELF_UPDATER) return
         try {
             com.notayan.wallwidgy.update.UpdateManager.installApk(context, file)
         } catch (e: Exception) {
@@ -1390,6 +1394,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     private fun initSearchEngineFromPreferences() {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
         viewModelScope.launch {
             favoritesRepository.semanticSearchEnabled.collectLatest { enabled ->
                 if (enabled) {
@@ -1498,11 +1503,16 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun downloadSemanticModel(context: Context) {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
         val appContext = context.applicationContext
         viewModelScope.launch(Dispatchers.IO) {
             _semanticModelState.value = ModelState.Downloading(0)
             try {
-                val urlString = "https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/1/universal_sentence_encoder.tflite"
+                val urlString = SearchEngine.MODEL_DOWNLOAD_URL
+                if (urlString.isBlank()) {
+                    _semanticModelState.value = ModelState.NotDownloaded
+                    return@launch
+                }
                 val request = okhttp3.Request.Builder().url(urlString).build()
                 val client = NetworkModule.okHttpClient.newBuilder()
                     .connectTimeout(30, TimeUnit.SECONDS)
@@ -1571,6 +1581,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun setSemanticSearchEnabled(context: Context, enabled: Boolean) {
+        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
         val appContext = context.applicationContext
         viewModelScope.launch {
             favoritesRepository.setSemanticSearchEnabled(enabled)

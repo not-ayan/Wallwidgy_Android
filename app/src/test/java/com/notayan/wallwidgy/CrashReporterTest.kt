@@ -97,15 +97,23 @@ class CrashReporterTest {
 
         val content = rulesFile.readText(Charsets.UTF_8)
         assertTrue(content.contains("SourceFile,LineNumberTable"))
-        assertTrue(content.contains("com.google.mediapipe.**"))
-        assertTrue(content.contains("com.google.common.flogger.**"))
-        assertTrue(content.contains("com.google.protobuf.GeneratedMessageLite"))
-        assertTrue(content.contains("com.google.protobuf.ExtensionRegistryLite"))
         assertTrue(content.contains("androidx.work.impl.WorkDatabase_Impl"))
         assertTrue(content.contains("androidx.room.RoomDatabase"))
         assertTrue(content.contains("androidx.work.impl.workers.**"))
         assertTrue(content.contains("com.notayan.wallwidgy.worker.**"))
         assertTrue(content.contains("com.notayan.wallwidgy.auth.**"))
         assertTrue(content.contains("com.notayan.wallwidgy.data.**"))
+
+        val normalRulesFile = listOf(
+            File("src/normal/keepRules/mediapipe.keep"),
+            File("app/src/normal/keepRules/mediapipe.keep")
+        ).firstOrNull { it.exists() }
+        requireNotNull(normalRulesFile) { "Expected src/normal/keepRules/mediapipe.keep to exist" }
+
+        val normalContent = normalRulesFile.readText(Charsets.UTF_8)
+        assertTrue(normalContent.contains("com.google.mediapipe.**"))
+        assertTrue(normalContent.contains("com.google.common.flogger.**"))
+        assertTrue(normalContent.contains("com.google.protobuf.GeneratedMessageLite"))
+        assertTrue(normalContent.contains("com.google.protobuf.ExtensionRegistryLite"))
     }
 }

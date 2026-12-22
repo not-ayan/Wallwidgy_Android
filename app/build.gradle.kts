@@ -16,10 +16,32 @@ android {
         applicationId = "com.notayan.wallwidgy"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.6"
+        versionCode = 7
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    dependenciesInfo {
+        // Avoid embedding Google Play's encrypted dependency blob in APKs/bundles (required for F-Droid/reproducible builds)
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("normal") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+            buildConfigField("boolean", "ENABLE_SEMANTIC_SEARCH", "true")
+            proguardFile("src/normal/keepRules/mediapipe.keep")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+            buildConfigField("boolean", "ENABLE_SEMANTIC_SEARCH", "false")
+        }
     }
 
     signingConfigs {
@@ -61,6 +83,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -85,7 +108,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.browser)
-    implementation(libs.mediapipe.tasks.text)
+    "normalImplementation"(libs.mediapipe.tasks.text)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

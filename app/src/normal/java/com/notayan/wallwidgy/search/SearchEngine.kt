@@ -51,6 +51,9 @@ class SearchEngine private constructor(private val embedder: TextEmbedder) {
     }
 
     companion object {
+        const val MODEL_DOWNLOAD_URL: String =
+            "https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/1/universal_sentence_encoder.tflite"
+
         fun create(context: Context, modelFile: File): SearchEngine? {
             return try {
                 if (!modelFile.exists()) return null

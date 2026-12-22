@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 object UpdateManager {
+    const val LATEST_RELEASE_URL: String =
+        "https://api.github.com/repos/not-ayan/Wallwidgy_Android/releases/latest"
     private const val CHANNEL_ID = "update_channel"
     private const val NOTIFICATION_ID = 1001
 

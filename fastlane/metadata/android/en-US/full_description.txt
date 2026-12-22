@@ -1,0 +1,15 @@
+Wallwidgy is a minimalist wallpaper app built with Kotlin and Jetpack Compose.
+
+Features:
+- Responsive masonry wallpaper grid with Mobile and Desktop orientation filtering
+- Search across titles, categories, tags, series, moods, and color palettes
+- Built-in wallpaper editor with crop, color adjustments, and stylized effects (Atmosphere, Waves, Pixelate, Hexagons, Grid, Dot Grid)
+- Tap-to-fullscreen preview and hold-to-compare inside the editor
+- Scheduled auto-rotation from favorites, categories, or a local folder
+- Offline-first favorites with direct Home, Lock, and Both screen apply flows
+- Optional account sign-in for syncing favorites and browsing community uploads
+- Adaptive phone and tablet layouts with predictive back gestures
+- Custom index URL support and optional DoH proxy fallback
+- No ads, tracking, or third-party analytics SDKs
+
+The F-Droid build omits the in-app GitHub self-updater and optional MediaPipe semantic search model download so updates are delivered cleanly through F-Droid with zero proprietary or telemetry transitive dependencies.

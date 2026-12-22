@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
                 val isAuthCallback = viewModel.isCallbackUri(callbackDataUri)
                 val navigateToDest = latestIntent?.getStringExtra("navigate_to")
                 val navigateToAbout = navigateToDest == "about"
-                val navigateToUpdate = navigateToDest == "update_available"
+                val navigateToUpdate = BuildConfig.ENABLE_SELF_UPDATER && navigateToDest == "update_available"
                 LaunchedEffect(navigateToAbout, navigateToUpdate) {
                     if (navigateToAbout || navigateToUpdate) {
                         homeMounted = true
@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(introCompleted) {
-                    if (introCompleted) {
+                    if (introCompleted && BuildConfig.ENABLE_SELF_UPDATER) {
                         viewModel.checkForUpdates(context, showNotification = true)
                     }
                 }
@@ -718,17 +718,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showUpdatePromptSheet,
-                        enter = fadeIn(tween(200, easing = WallEase)) +
-                            slideInVertically(WallMotion.SheetSpring) { it / 6 },
-                        exit = fadeOut(tween(160, easing = WallMotion.ExitEase)) +
-                            slideOutVertically(tween(200, easing = WallMotion.ExitEase)) { it / 6 }
-                    ) {
-                        UpdateAvailableScreen(
-                            viewModel = viewModel,
-                            onDismiss = { viewModel.dismissUpdatePrompt() }
-                        )
+                    if (BuildConfig.ENABLE_SELF_UPDATER) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showUpdatePromptSheet,
+                            enter = fadeIn(tween(200, easing = WallEase)) +
+                                slideInVertically(WallMotion.SheetSpring) { it / 6 },
+                            exit = fadeOut(tween(160, easing = WallMotion.ExitEase)) +
+                                slideOutVertically(tween(200, easing = WallMotion.ExitEase)) { it / 6 }
+                        ) {
+                            UpdateAvailableScreen(
+                                viewModel = viewModel,
+                                onDismiss = { viewModel.dismissUpdatePrompt() }
+                            )
+                        }
                     }
 
                     val activeCrash = unseenCrash
