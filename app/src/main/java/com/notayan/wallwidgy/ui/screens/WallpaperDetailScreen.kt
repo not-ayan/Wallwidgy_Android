@@ -29,6 +29,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,6 +104,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1097,114 +1099,207 @@ fun WallpaperDetailScreen(
             }
         }
 
-        // Apply Wallpaper Modal
+        // Apply / Export Modal
         if (showSetWallpaperDialog) {
-            Dialog(onDismissRequest = { showSetWallpaperDialog = false }) {
-                Surface(
-                    shape = RoundedCornerShape(WallRadius.card),
-                    color = tokens.card,
-                    border = BorderStroke(1.dp, tokens.border),
-                    modifier = Modifier
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+            val editedPreview = editedBitmapToApply
+            if (editedPreview != null) {
+                // Sleek Export & Apply sheet for edited wallpapers (keeps baseBitmap intact on dismiss!)
+                Dialog(onDismissRequest = {
+                    showSetWallpaperDialog = false
+                }) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.borderStrong),
+                        modifier = Modifier
+                            .widthIn(max = 400.dp)
+                            .fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Apply wallpaper",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = "Choose where to set this image.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
-                        )
-
-                        if (editedBitmapToApply != null) {
-                            WallpaperOptionCard(
-                                title = "Save to gallery",
-                                subtext = "Export edited copy to Pictures",
-                                icon = Icons.Outlined.SaveAlt
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                showSetWallpaperDialog = false
-                                val edited = editedBitmapToApply
-                                if (edited != null) {
-                                    saveBitmapToGallery(context, scope, edited, getCleanTitle(currentWallpaper))
-                                    editedBitmapToApply = null
-                                    isEditing = false
-                                    baseBitmap = null
+                                Image(
+                                    bitmap = editedPreview.asImageBitmap(),
+                                    contentDescription = "Edited preview",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(width = 56.dp, height = 84.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, tokens.border, RoundedCornerShape(12.dp))
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "Ready to apply",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "${editedPreview.width}×${editedPreview.height} px",
+                                        style = MaterialTheme.typography.bodySmall.tabular,
+                                        color = tokens.textSecondary
+                                    )
+                                    Text(
+                                        text = "Apply directly or save a copy.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+
+                            // Compact 3-up Apply Row: Home · Lock · Both
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    Triple("Home", WallIcons.HomeOutlined, WallpaperManager.FLAG_SYSTEM),
+                                    Triple("Lock", Icons.Outlined.Lock, WallpaperManager.FLAG_LOCK),
+                                    Triple("Both", WallIcons.Phone, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                                ).forEach { (label, icon, flags) ->
+                                    Surface(
+                                        onClick = {
+                                            showSetWallpaperDialog = false
+                                            applyEditedWallpaper(context, scope, editedPreview, flags) {
+                                                viewModel.recordAppliedWallpaper(currentWallpaper.fileName, flags)
+                                                editedBitmapToApply = null
+                                                isEditing = false
+                                                baseBitmap = null
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = tokens.control,
+                                        border = BorderStroke(1.dp, tokens.border),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = label,
+                                                tint = displayAccentColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = tokens.textPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            WallPrimaryPillButton(
+                                text = "Save to gallery",
+                                icon = Icons.Outlined.SaveAlt,
+                                onClick = {
+                                    saveBitmapToGallery(context, scope, editedPreview, getCleanTitle(currentWallpaper))
+                                    showSetWallpaperDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = {
+                                    showSetWallpaperDialog = false
+                                    applyEditedUsingSystem(context, scope, editedPreview) {
+                                        editedBitmapToApply = null
+                                        isEditing = false
+                                        baseBitmap = null
+                                    }
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                        contentDescription = null,
+                                        tint = tokens.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "System picker",
+                                        color = tokens.textSecondary,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                TextButton(onClick = { showSetWallpaperDialog = false }) {
+                                    Text(
+                                        text = "Keep editing",
+                                        color = tokens.textPrimary,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                                    )
                                 }
                             }
                         }
-
-                        WallpaperOptionCard(
-                            title = "Home screen",
-                            subtext = "Set as launcher background",
-                            icon = WallIcons.HomeOutlined
+                    }
+                }
+            } else {
+                Dialog(onDismissRequest = { showSetWallpaperDialog = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(WallRadius.card),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            showSetWallpaperDialog = false
-                            val edited = editedBitmapToApply
-                            if (edited != null) {
-                                applyEditedWallpaper(context, scope, edited, WallpaperManager.FLAG_SYSTEM) {
-                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_SYSTEM)
-                                    editedBitmapToApply = null
-                                    isEditing = false
-                                    baseBitmap = null
-                                }
-                            } else {
+                            Text(
+                                text = "Apply wallpaper",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "Choose where to set this image.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+
+                            WallpaperOptionCard(
+                                title = "Home screen",
+                                subtext = "Set as launcher background",
+                                icon = WallIcons.HomeOutlined
+                            ) {
+                                showSetWallpaperDialog = false
                                 applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_SYSTEM) {
                                     viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_SYSTEM)
                                 }
                             }
-                        }
 
-                        WallpaperOptionCard(
-                            title = "Lock screen",
-                            subtext = "Set as device lock wallpaper",
-                            icon = Icons.Outlined.Lock
-                        ) {
-                            showSetWallpaperDialog = false
-                            val edited = editedBitmapToApply
-                            if (edited != null) {
-                                applyEditedWallpaper(context, scope, edited, WallpaperManager.FLAG_LOCK) {
-                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_LOCK)
-                                    editedBitmapToApply = null
-                                    isEditing = false
-                                    baseBitmap = null
-                                }
-                            } else {
+                            WallpaperOptionCard(
+                                title = "Lock screen",
+                                subtext = "Set as device lock wallpaper",
+                                icon = Icons.Outlined.Lock
+                            ) {
+                                showSetWallpaperDialog = false
                                 applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_LOCK) {
                                     viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_LOCK)
                                 }
                             }
-                        }
 
-                        WallpaperOptionCard(
-                            title = "Both screens",
-                            subtext = "Apply to home and lock screens",
-                            icon = WallIcons.Phone
-                        ) {
-                            showSetWallpaperDialog = false
-                            val edited = editedBitmapToApply
-                            if (edited != null) {
-                                applyEditedWallpaper(
-                                    context,
-                                    scope,
-                                    edited,
-                                    WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                                ) {
-                                    viewModel.recordAppliedWallpaper(
-                                        currentWallpaper.fileName,
-                                        WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                                    )
-                                    editedBitmapToApply = null
-                                    isEditing = false
-                                    baseBitmap = null
-                                }
-                            } else {
+                            WallpaperOptionCard(
+                                title = "Both screens",
+                                subtext = "Apply to home and lock screens",
+                                icon = WallIcons.Phone
+                            ) {
+                                showSetWallpaperDialog = false
                                 applyWallpaper(
                                     context,
                                     scope,
@@ -1217,38 +1312,29 @@ fun WallpaperDetailScreen(
                                     )
                                 }
                             }
-                        }
 
-                        WallpaperOptionCard(
-                            title = "System picker",
-                            subtext = "Hand off to system wallpaper app",
-                            icon = Icons.AutoMirrored.Outlined.OpenInNew
-                        ) {
-                            showSetWallpaperDialog = false
-                            val edited = editedBitmapToApply
-                            if (edited != null) {
-                                applyEditedUsingSystem(context, scope, edited) {
-                                    editedBitmapToApply = null
-                                    isEditing = false
-                                    baseBitmap = null
-                                }
-                            } else {
+                            WallpaperOptionCard(
+                                title = "System picker",
+                                subtext = "Hand off to system wallpaper app",
+                                icon = Icons.AutoMirrored.Outlined.OpenInNew
+                            ) {
+                                showSetWallpaperDialog = false
                                 applyUsingSystem(context, scope, currentWallpaper)
                             }
-                        }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { showSetWallpaperDialog = false }) {
-                                Text(
-                                    text = "Cancel",
-                                    color = tokens.textSecondary,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { showSetWallpaperDialog = false }) {
+                                    Text(
+                                        text = "Cancel",
+                                        color = tokens.textSecondary,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
                             }
                         }
                     }
@@ -1285,11 +1371,11 @@ fun WallpaperDetailScreen(
                     bitmap = baseBitmap!!,
                     onCancel = {
                         isEditing = false
+                        editedBitmapToApply = null
                         baseBitmap = null
                     },
                     onDone = { edited ->
                         editedBitmapToApply = edited
-                        baseBitmap = null
                         showSetWallpaperDialog = true
                     },
                     accentColor = displayAccentColor

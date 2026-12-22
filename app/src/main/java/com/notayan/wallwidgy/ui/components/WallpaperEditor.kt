@@ -1,6 +1,12 @@
 package com.notayan.wallwidgy.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -114,6 +120,7 @@ fun WallpaperEditor(
     var editorMode by remember { mutableStateOf("Effects") }
     var activeTab by remember { mutableStateOf("Brightness") }
     var isComparingOriginal by remember { mutableStateOf(false) }
+    var isFullScreen by remember { mutableStateOf(false) }
 
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -248,6 +255,70 @@ fun WallpaperEditor(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        } else if (isFullScreen) {
+            // Edge-to-edge fullscreen preview — tap anywhere to exit, hold to peek original
+            val colorFilter = remember(brightness, contrast, saturation, isComparingOriginal) {
+                ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        buildColorMatrixValues(
+                            if (isComparingOriginal) 0f else brightness,
+                            if (isComparingOriginal) 1f else contrast,
+                            if (isComparingOriginal) 1f else saturation
+                        )
+                    )
+                )
+            }
+            val fullPreviewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .pointerInput(hasChanges) {
+                        detectTapGestures(
+                            onTap = { isFullScreen = false },
+                            onLongPress = if (hasChanges) { { isComparingOriginal = true } } else null
+                        )
+                    }
+                    .pointerInput(isComparingOriginal) {
+                        if (!isComparingOriginal) return@pointerInput
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.changes.all { !it.pressed }) {
+                                    isComparingOriginal = false
+                                    break
+                                }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (fullPreviewBitmap != null) {
+                    Image(
+                        bitmap = fullPreviewBitmap,
+                        contentDescription = "Fullscreen preview",
+                        contentScale = ContentScale.Crop,
+                        colorFilter = colorFilter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.pill),
+                    color = Color.Black.copy(alpha = 0.56f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 22.dp)
+                ) {
+                    Text(
+                        text = if (isComparingOriginal) "Original" else "Tap to exit fullscreen",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
         } else if (layout.isWide) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
@@ -272,6 +343,7 @@ fun WallpaperEditor(
                         showCropOverlay = editorMode == "Crop",
                         isComparingOriginal = isComparingOriginal,
                         canCompare = hasChanges && editorMode != "Crop",
+                        onTapFullScreen = { isFullScreen = true },
                         onCompareChange = { isComparingOriginal = it },
                         accentColor = accentColor,
                         modifier = Modifier
@@ -339,6 +411,7 @@ fun WallpaperEditor(
                     showCropOverlay = editorMode == "Crop",
                     isComparingOriginal = isComparingOriginal,
                     canCompare = hasChanges && editorMode != "Crop",
+                    onTapFullScreen = { isFullScreen = true },
                     onCompareChange = { isComparingOriginal = it },
                     accentColor = accentColor,
                     modifier = Modifier
@@ -462,8 +535,7 @@ private fun EditorControlsPanel(
                                 onEffectChange(
                                     WallpaperEffectConfig(
                                         effect = effect,
-                                        intensity = effect.defaultIntensity,
-                                        scale = effect.defaultScale
+                                        intensity = effect.defaultIntensity
                                     )
                                 )
                             },
@@ -512,40 +584,6 @@ private fun EditorControlsPanel(
                                 inactiveTrackColor = tokens.border
                             )
                         )
-
-                        if (effectConfig.effect.supportsScale) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = when (effectConfig.effect) {
-                                        WallpaperEffect.Fluted, WallpaperEffect.GlassH -> "Rib density"
-                                        WallpaperEffect.Dots -> "Dot density"
-                                        WallpaperEffect.Scanlines -> "Line density"
-                                        else -> "Scale"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.textSecondary
-                                )
-                                Text(
-                                    text = "${(effectConfig.scale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall.tabular,
-                                    color = tokens.textPrimary
-                                )
-                            }
-                            Slider(
-                                value = effectConfig.scale,
-                                onValueChange = { onEffectChange(effectConfig.copy(scale = it)) },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = tokens.border
-                                )
-                            )
-                        }
                     }
                 }
             }
@@ -561,7 +599,7 @@ private fun EditorControlsPanel(
         }
 
         WallPrimaryPillButton(
-            text = "Done",
+            text = "Save & apply",
             onClick = onDone,
             modifier = Modifier.fillMaxWidth()
         )
@@ -622,6 +660,7 @@ private fun EditorPreviewCanvas(
     showCropOverlay: Boolean,
     isComparingOriginal: Boolean,
     canCompare: Boolean,
+    onTapFullScreen: () -> Unit,
     onCompareChange: (Boolean) -> Unit,
     accentColor: Color,
     modifier: Modifier = Modifier
@@ -651,16 +690,26 @@ private fun EditorPreviewCanvas(
             modifier = Modifier
                 .size(imageWidth + pad, imageHeight + pad)
                 .then(
-                    if (canCompare) {
-                        Modifier.pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = {
-                                    onCompareChange(true)
-                                    tryAwaitRelease()
-                                    onCompareChange(false)
+                    if (!showCropOverlay) {
+                        Modifier
+                            .pointerInput(canCompare) {
+                                detectTapGestures(
+                                    onTap = { onTapFullScreen() },
+                                    onLongPress = if (canCompare) { { onCompareChange(true) } } else null
+                                )
+                            }
+                            .pointerInput(isComparingOriginal) {
+                                if (!isComparingOriginal) return@pointerInput
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        if (event.changes.all { !it.pressed }) {
+                                            onCompareChange(false)
+                                            break
+                                        }
+                                    }
                                 }
-                            )
-                        }
+                            }
                     } else Modifier
                 ),
             contentAlignment = Alignment.Center
@@ -702,7 +751,7 @@ private fun EditorPreviewCanvas(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
-            } else if (canCompare) {
+            } else {
                 Surface(
                     shape = RoundedCornerShape(WallRadius.pill),
                     color = Color.Black.copy(alpha = 0.45f),
@@ -711,9 +760,9 @@ private fun EditorPreviewCanvas(
                         .padding(bottom = 10.dp)
                 ) {
                     Text(
-                        text = "Hold to compare",
+                        text = if (canCompare) "Tap fullscreen · Hold to compare" else "Tap for fullscreen",
                         style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textPrimary.copy(alpha = 0.85f),
+                        color = tokens.textPrimary.copy(alpha = 0.88f),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
