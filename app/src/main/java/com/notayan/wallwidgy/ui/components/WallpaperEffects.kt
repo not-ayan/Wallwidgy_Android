@@ -63,7 +63,11 @@ private fun applyAtmosphereEffect(
     source: Bitmap,
     intensity: Float
 ): Bitmap {
-    val blurred = applyFastBlur(source, radiusPx = (14 + intensity * 46f).toInt())
+    // Scale blur radius proportionally to image dimension so small preview,
+    // fullscreen preview, and full-res export look identical.
+    val maxDim = maxOf(source.width, source.height).toFloat()
+    val radiusPx = (maxDim * (0.015f + intensity * 0.045f)).toInt().coerceAtLeast(4)
+    val blurred = applyFastBlur(source, radiusPx = radiusPx)
     val out = Bitmap.createBitmap(blurred.width, blurred.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val sat = 1f + intensity * 0.22f
@@ -104,7 +108,7 @@ private fun applyWavesGlassEffect(
     val waveAmp = w * (0.045f + intensity * 0.055f)
     val grooveDark = 0.55f + intensity * 0.36f
     val highlightAmp = (22f + intensity * 34f)
-    val chromaPx = 0.5f + intensity * 1.2f
+    val chromaPx = w * (0.0008f + intensity * 0.0018f)
 
     // Precompute vertical S-curve displacement so each row is ultra fast
     val waveShift = FloatArray(h) { y ->
@@ -427,15 +431,15 @@ private fun applyFastBlur(source: Bitmap, radiusPx: Int): Bitmap {
     if (radiusPx <= 1) return source
     val origW = source.width
     val origH = source.height
-    val downFactor = when {
-        maxOf(origW, origH) > 1400 -> 4
-        maxOf(origW, origH) > 800 -> 3
-        else -> 2
-    }
-    val sw = (origW / downFactor).coerceAtLeast(32)
-    val sh = (origH / downFactor).coerceAtLeast(32)
+    // Normalize working blur buffer to a consistent long-edge target (~360px)
+    // so kernel softness matches identically across preview and full-res bitmaps.
+    val targetLongEdge = 360f
+    val maxDim = maxOf(origW, origH).toFloat()
+    val downScale = (targetLongEdge / maxDim).coerceIn(0.05f, 1f)
+    val sw = (origW * downScale).toInt().coerceAtLeast(32)
+    val sh = (origH * downScale).toInt().coerceAtLeast(32)
     val scaled = Bitmap.createScaledBitmap(source, sw, sh, true)
-    val r = (radiusPx / downFactor).coerceIn(2, 24)
+    val r = (radiusPx * downScale).toInt().coerceIn(2, 24)
 
     val pixels = IntArray(sw * sh)
     val temp = IntArray(sw * sh)
