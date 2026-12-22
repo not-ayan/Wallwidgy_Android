@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +36,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,11 +74,13 @@ import androidx.compose.ui.unit.dp
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val EditorAdjustmentTabs = listOf("Brightness", "Contrast", "Saturation")
+private val EditorModeTabs = listOf("Adjust", "Effects")
 
 @Stable
 private class CropBoundsState {
@@ -103,21 +110,23 @@ fun WallpaperEditor(
     val layout = rememberWallLayout()
 
     var isProcessing by remember { mutableStateOf(false) }
+    var editorMode by remember { mutableStateOf("Effects") }
     var activeTab by remember { mutableStateOf("Brightness") }
 
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
+    var effectConfig by remember { mutableStateOf(WallpaperEffectConfig()) }
 
     val cropBounds = remember(bitmap) { CropBoundsState() }
 
-    val previewImageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = bitmap, key2 = layout.widthDp, key3 = layout.heightDp) {
+    val basePreviewBitmap by produceState<Bitmap?>(initialValue = null, key1 = bitmap, key2 = layout.widthDp, key3 = layout.heightDp) {
         value = withContext(Dispatchers.Default) {
-            val maxSide = if (layout.isWide) 1080 else 840
+            val maxSide = if (layout.isWide) 820 else 640
             val w = bitmap.width
             val h = bitmap.height
             if (w <= maxSide && h <= maxSide) {
-                bitmap.asImageBitmap()
+                bitmap
             } else {
                 val scale = maxSide.toFloat() / maxOf(w, h).toFloat()
                 Bitmap.createScaledBitmap(
@@ -125,8 +134,25 @@ fun WallpaperEditor(
                     (w * scale).toInt().coerceAtLeast(1),
                     (h * scale).toInt().coerceAtLeast(1),
                     true
-                ).asImageBitmap()
+                )
             }
+        }
+    }
+
+    val previewImageBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = basePreviewBitmap,
+        key2 = effectConfig
+    ) {
+        val base = basePreviewBitmap ?: return@produceState
+        if (effectConfig.effect == WallpaperEffect.None) {
+            value = base.asImageBitmap()
+            return@produceState
+        }
+        // Light debounce while scrubbing sliders so rendering stays silky smooth
+        delay(24)
+        value = withContext(Dispatchers.Default) {
+            applyWallpaperEffect(base, effectConfig).asImageBitmap()
         }
     }
 
@@ -142,7 +168,8 @@ fun WallpaperEditor(
                     cropBounds.bottom,
                     brightness,
                     contrast,
-                    saturation
+                    saturation,
+                    effectConfig
                 )
             }
             isProcessing = false
@@ -183,6 +210,7 @@ fun WallpaperEditor(
         brightness = 0f
         contrast = 1f
         saturation = 1f
+        effectConfig = WallpaperEffectConfig()
         cropBounds.reset()
     }
 
@@ -248,12 +276,16 @@ fun WallpaperEditor(
                         .fillMaxHeight()
                 ) {
                     EditorControlsPanel(
+                        editorMode = editorMode,
                         activeTab = activeTab,
                         activeDisplayValue = activeDisplayValue,
+                        effectConfig = effectConfig,
                         accentColor = accentColor,
                         showHeaderAndResetAll = true,
+                        onSelectMode = { editorMode = it },
                         onSelectTab = { activeTab = it },
                         onSliderChange = onSliderChange,
+                        onEffectChange = { effectConfig = it },
                         onResetActiveTab = onResetActiveTab,
                         onResetAll = onResetAll,
                         onDone = applyEditsAndFinish,
@@ -294,12 +326,16 @@ fun WallpaperEditor(
                     border = BorderStroke(1.dp, tokens.border)
                 ) {
                     EditorControlsPanel(
+                        editorMode = editorMode,
                         activeTab = activeTab,
                         activeDisplayValue = activeDisplayValue,
+                        effectConfig = effectConfig,
                         accentColor = accentColor,
                         showHeaderAndResetAll = false,
+                        onSelectMode = { editorMode = it },
                         onSelectTab = { activeTab = it },
                         onSliderChange = onSliderChange,
+                        onEffectChange = { effectConfig = it },
                         onResetActiveTab = onResetActiveTab,
                         onResetAll = onResetAll,
                         onDone = applyEditsAndFinish,
@@ -316,12 +352,16 @@ fun WallpaperEditor(
 
 @Composable
 private fun EditorControlsPanel(
+    editorMode: String,
     activeTab: String,
     activeDisplayValue: Int,
+    effectConfig: WallpaperEffectConfig,
     accentColor: Color,
     showHeaderAndResetAll: Boolean,
+    onSelectMode: (String) -> Unit,
     onSelectTab: (String) -> Unit,
     onSliderChange: (Int) -> Unit,
+    onEffectChange: (WallpaperEffectConfig) -> Unit,
     onResetActiveTab: () -> Unit,
     onResetAll: () -> Unit,
     onDone: () -> Unit,
@@ -330,33 +370,142 @@ private fun EditorControlsPanel(
     val tokens = WallTheme.tokens
     Column(
         modifier = modifier,
-        verticalArrangement = if (showHeaderAndResetAll) Arrangement.SpaceBetween else Arrangement.spacedBy(14.dp)
+        verticalArrangement = if (showHeaderAndResetAll) Arrangement.SpaceBetween else Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(if (showHeaderAndResetAll) 20.dp else 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (showHeaderAndResetAll) 18.dp else 12.dp)) {
             if (showHeaderAndResetAll) {
                 Text(
-                    text = "Adjustments",
+                    text = "Studio",
                     style = MaterialTheme.typography.titleMedium,
                     color = tokens.textPrimary
                 )
             }
 
+            // Primary mode switcher: Adjust | Effects
             AdjustmentTabSelector(
-                activeTab = activeTab,
-                onSelectTab = onSelectTab
+                tabs = EditorModeTabs,
+                activeTab = editorMode,
+                onSelectTab = onSelectMode
             )
 
-            WheelSlider(
-                value = activeDisplayValue,
-                onValueChange = onSliderChange,
-                onReset = onResetActiveTab,
-                accentColor = accentColor,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (editorMode == "Adjust") {
+                AdjustmentTabSelector(
+                    tabs = EditorAdjustmentTabs,
+                    activeTab = activeTab,
+                    onSelectTab = onSelectTab
+                )
+
+                WheelSlider(
+                    value = activeDisplayValue,
+                    onValueChange = onSliderChange,
+                    onReset = onResetActiveTab,
+                    accentColor = accentColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(WallpaperEffect.entries, key = { it.name }) { effect ->
+                        val isSelected = effectConfig.effect == effect
+                        Surface(
+                            onClick = {
+                                onEffectChange(
+                                    WallpaperEffectConfig(
+                                        effect = effect,
+                                        intensity = effect.defaultIntensity,
+                                        scale = effect.defaultScale
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(WallRadius.pill),
+                            color = if (isSelected) tokens.accent else tokens.control,
+                            border = BorderStroke(1.dp, if (isSelected) tokens.accent else tokens.border)
+                        ) {
+                            Text(
+                                text = effect.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) tokens.onAccent else tokens.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (effectConfig.effect != WallpaperEffect.None) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Intensity",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.textSecondary
+                            )
+                            Text(
+                                text = "${(effectConfig.intensity * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall.tabular,
+                                color = tokens.textPrimary
+                            )
+                        }
+                        Slider(
+                            value = effectConfig.intensity,
+                            onValueChange = { onEffectChange(effectConfig.copy(intensity = it)) },
+                            valueRange = 0.05f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = accentColor,
+                                activeTrackColor = accentColor,
+                                inactiveTrackColor = tokens.border
+                            )
+                        )
+
+                        if (effectConfig.effect.supportsScale) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when (effectConfig.effect) {
+                                        WallpaperEffect.Fluted, WallpaperEffect.GlassH -> "Rib density"
+                                        WallpaperEffect.Dots -> "Dot density"
+                                        WallpaperEffect.Scanlines -> "Line density"
+                                        else -> "Scale"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary
+                                )
+                                Text(
+                                    text = "${(effectConfig.scale * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                    color = tokens.textPrimary
+                                )
+                            }
+                            Slider(
+                                value = effectConfig.scale,
+                                onValueChange = { onEffectChange(effectConfig.copy(scale = it)) },
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = tokens.border
+                                )
+                            )
+                        }
+                    }
+                }
+            }
 
             if (showHeaderAndResetAll) {
                 WallSecondaryPillButton(
-                    text = "Reset crop & adjustments",
+                    text = "Reset crop, effects & adjust",
                     icon = Icons.Outlined.Refresh,
                     onClick = onResetAll,
                     modifier = Modifier.fillMaxWidth()
@@ -461,6 +610,7 @@ private fun EditorPreviewCanvas(
 
 @Composable
 private fun AdjustmentTabSelector(
+    tabs: List<String>,
     activeTab: String,
     onSelectTab: (String) -> Unit
 ) {
@@ -480,7 +630,7 @@ private fun AdjustmentTabSelector(
                 .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            EditorAdjustmentTabs.forEach { tab ->
+            tabs.forEach { tab ->
                 val isSelected = activeTab == tab
                 Box(
                     modifier = Modifier
@@ -827,7 +977,8 @@ private fun processBitmap(
     cropBottom: Float,
     brightness: Float,
     contrast: Float,
-    saturation: Float
+    saturation: Float,
+    effectConfig: WallpaperEffectConfig
 ): Bitmap {
     val width = original.width
     val height = original.height
@@ -838,22 +989,29 @@ private fun processBitmap(
     val h = ((cropBottom - cropTop) * height).toInt().coerceIn(1, height - y)
 
     val cropped = Bitmap.createBitmap(original, x, y, w, h)
-
-    if (brightness == 0f && contrast == 1f && saturation == 1f) {
-        return cropped
+    val withEffect = if (effectConfig.effect != WallpaperEffect.None && effectConfig.intensity > 0.01f) {
+        applyWallpaperEffect(cropped, effectConfig).also {
+            if (it !== cropped && cropped !== original) cropped.recycle()
+        }
+    } else {
+        cropped
     }
 
-    val adjusted = Bitmap.createBitmap(cropped.width, cropped.height, cropped.config ?: Bitmap.Config.ARGB_8888)
+    if (brightness == 0f && contrast == 1f && saturation == 1f) {
+        return withEffect
+    }
+
+    val adjusted = Bitmap.createBitmap(withEffect.width, withEffect.height, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(adjusted)
     val paint = android.graphics.Paint().apply {
         colorFilter = android.graphics.ColorMatrixColorFilter(
             android.graphics.ColorMatrix(buildColorMatrixValues(brightness, contrast, saturation))
         )
     }
-    canvas.drawBitmap(cropped, 0f, 0f, paint)
+    canvas.drawBitmap(withEffect, 0f, 0f, paint)
 
-    if (cropped != original && cropped != adjusted) {
-        cropped.recycle()
+    if (withEffect !== original && withEffect !== adjusted) {
+        withEffect.recycle()
     }
 
     return adjusted
