@@ -477,7 +477,6 @@ private fun SettingsToggleRow(
 }
 
 private enum class AboutSectionKey {
-    Account,
     Updates,
     Count,
     FeedPreview,
@@ -493,7 +492,6 @@ private enum class AboutSectionKey {
 }
 
 private val WideAboutSections = listOf(
-    AboutSectionKey.Account,
     AboutSectionKey.Updates,
     AboutSectionKey.Count,
     AboutSectionKey.FeedPreview,
@@ -509,7 +507,6 @@ private val WideAboutSections = listOf(
 )
 
 private val CompactAboutSections = listOf(
-    AboutSectionKey.Account,
     AboutSectionKey.Updates,
     AboutSectionKey.Count,
     AboutSectionKey.FeedPreview,
@@ -530,15 +527,9 @@ private fun AboutSectionContent(
     viewModel: WallpaperViewModel,
     context: Context,
     creatorAge: Int,
-    isBirthday: Boolean,
-    onOpenProfile: () -> Unit
+    isBirthday: Boolean
 ) {
     when (section) {
-        AboutSectionKey.Account -> AccountProfileSection(
-            viewModel = viewModel,
-            context = context,
-            onOpenProfile = onOpenProfile
-        )
         AboutSectionKey.Updates -> VersionUpdatesSection(viewModel = viewModel, context = context)
         AboutSectionKey.Count -> WallpaperCountCard(viewModel = viewModel)
         AboutSectionKey.FeedPreview -> FeedAndPreviewSettingsSection(viewModel = viewModel)
@@ -565,8 +556,7 @@ private fun AboutSectionContent(
 @Composable
 fun AboutScreen(
     viewModel: WallpaperViewModel,
-    onBack: (() -> Unit)? = null,
-    onOpenProfile: () -> Unit = {}
+    onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val tokens = WallTheme.tokens
@@ -647,8 +637,7 @@ fun AboutScreen(
                             viewModel = viewModel,
                             context = context,
                             creatorAge = creatorAge,
-                            isBirthday = isBirthday,
-                            onOpenProfile = onOpenProfile
+                            isBirthday = isBirthday
                         )
                     }
                 }
@@ -677,8 +666,7 @@ fun AboutScreen(
                             viewModel = viewModel,
                             context = context,
                             creatorAge = creatorAge,
-                            isBirthday = isBirthday,
-                            onOpenProfile = onOpenProfile
+                            isBirthday = isBirthday
                         )
                     }
                 }
@@ -686,184 +674,6 @@ fun AboutScreen(
                     listState = listState,
                     bottomPadding = 86.dp + navBottomInset
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountProfileSection(
-    viewModel: WallpaperViewModel,
-    context: Context,
-    onOpenProfile: () -> Unit
-) {
-    val tokens = WallTheme.tokens
-    val authState by viewModel.authState.collectAsState()
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        WallSectionHeading(title = "WallWidgy account")
-
-        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
-            when (val state = authState) {
-                AuthState.SignedOut, AuthState.Authorizing -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(tokens.control, RoundedCornerShape(WallRadius.control))
-                                    .border(1.dp, tokens.border, RoundedCornerShape(WallRadius.control)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = null,
-                                    tint = tokens.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Sync with browser account",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = "Sign in via browser to sync favorites and phone setups",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.textSecondary
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            WallPrimaryPillButton(
-                                text = if (state is AuthState.Authorizing) "Waiting" else "Sign in",
-                                icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                                enabled = state !is AuthState.Authorizing,
-                                onClick = { viewModel.startBrowserLogin(context) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            WallSecondaryPillButton(
-                                text = "Profile",
-                                onClick = onOpenProfile
-                            )
-                        }
-                    }
-                }
-
-                is AuthState.SignedIn -> {
-                    val user = state.snapshot.user
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(WallRadius.control))
-                                .clickable(onClick = onOpenProfile),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.control)
-                                    .border(1.dp, tokens.border, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (user.imageUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(user.imageUrl)
-                                            .precision(Precision.INEXACT)
-                                            .crossfade(160)
-                                            .build(),
-                                        contentDescription = user.displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Person,
-                                        contentDescription = null,
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = user.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = tokens.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val subtitle = user.username?.let { "@$it" }
-                                    ?: user.email
-                                    ?: "Connected via browser"
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (state.syncError != null) tokens.danger else tokens.accent)
-                                )
-                                val statusText = when {
-                                    state.isSyncing -> "Syncing"
-                                    state.syncError != null -> "Retry"
-                                    else -> "Synced"
-                                }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (state.syncError != null) tokens.danger else tokens.textSecondary
-                                )
-                            }
-                        }
-
-                        WallHairlineDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            WallPrimaryPillButton(
-                                text = "Open profile",
-                                onClick = onOpenProfile,
-                                modifier = Modifier.weight(1f)
-                            )
-                            WallSecondaryPillButton(
-                                text = if (state.isSyncing) "Syncing" else "Sync",
-                                icon = Icons.Outlined.Refresh,
-                                enabled = !state.isSyncing,
-                                onClick = { viewModel.syncAccountNow(mergeLocal = true, silent = false) }
-                            )
-                        }
-                    }
-                }
             }
         }
     }

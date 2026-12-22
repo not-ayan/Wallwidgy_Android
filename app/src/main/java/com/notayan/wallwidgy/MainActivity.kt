@@ -491,8 +491,7 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 AboutScreen(
                                                     viewModel = viewModel,
-                                                    onBack = { navController.popBackStack() },
-                                                    onOpenProfile = openProfile
+                                                    onBack = { navController.popBackStack() }
                                                 )
                                             }
                                         }
