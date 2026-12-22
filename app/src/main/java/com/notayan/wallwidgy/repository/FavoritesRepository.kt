@@ -21,6 +21,12 @@ data class RotationSnapshot(
     val target: String,
     val separateScreens: Boolean = false,
     val lockCategory: String = "",
+    val order: String = "shuffle",
+    val wifiOnly: Boolean = false,
+    val chargingOnly: Boolean = false,
+    val showNotification: Boolean = true,
+    val folderUri: String = "",
+    val lockFolderUri: String = "",
     val lastFile: String?,
     val lastLockFile: String? = null,
     val defaultIndexEnabled: Boolean,
@@ -44,9 +50,16 @@ class FavoritesRepository(val context: Context) {
     private val ROTATION_TARGET_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_target")
     private val ROTATION_SEPARATE_SCREENS_KEY = booleanPreferencesKey("rotation_separate_screens")
     private val ROTATION_LOCK_CATEGORY_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_lock_category")
+    private val ROTATION_ORDER_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_order")
+    private val ROTATION_WIFI_ONLY_KEY = booleanPreferencesKey("rotation_wifi_only")
+    private val ROTATION_CHARGING_ONLY_KEY = booleanPreferencesKey("rotation_charging_only")
+    private val ROTATION_SHOW_NOTIFICATION_KEY = booleanPreferencesKey("rotation_show_notification")
+    private val ROTATION_FOLDER_URI_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_folder_uri")
+    private val ROTATION_LOCK_FOLDER_URI_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_lock_folder_uri")
     private val ROTATION_LAST_TIME_KEY = androidx.datastore.preferences.core.longPreferencesKey("rotation_last_time")
     private val ROTATION_LAST_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_file")
     private val ROTATION_LAST_LOCK_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_lock_file")
+    private val ROTATION_LAST_ERROR_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_error")
     private val SEMANTIC_SEARCH_ENABLED_KEY = booleanPreferencesKey("semantic_search_enabled")
     private val HERO_HEADER_ENABLED_KEY = booleanPreferencesKey("hero_header_enabled")
     private val AUTO_HD_LOAD_ENABLED_KEY = booleanPreferencesKey("auto_hd_load_enabled")
@@ -146,6 +159,60 @@ class FavoritesRepository(val context: Context) {
         }
         .distinctUntilChanged()
 
+    val rotationLastFile: Flow<String?> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_LAST_FILE_KEY]
+        }
+        .distinctUntilChanged()
+
+    val rotationLastLockFile: Flow<String?> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_LAST_LOCK_FILE_KEY]
+        }
+        .distinctUntilChanged()
+
+    val rotationLastError: Flow<String?> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_LAST_ERROR_KEY]
+        }
+        .distinctUntilChanged()
+
+    val rotationOrder: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_ORDER_KEY] ?: "shuffle"
+        }
+        .distinctUntilChanged()
+
+    val rotationWifiOnly: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_WIFI_ONLY_KEY] ?: false
+        }
+        .distinctUntilChanged()
+
+    val rotationChargingOnly: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_CHARGING_ONLY_KEY] ?: false
+        }
+        .distinctUntilChanged()
+
+    val rotationShowNotification: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_SHOW_NOTIFICATION_KEY] ?: true
+        }
+        .distinctUntilChanged()
+
+    val rotationFolderUri: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_FOLDER_URI_KEY] ?: ""
+        }
+        .distinctUntilChanged()
+
+    val rotationLockFolderUri: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[ROTATION_LOCK_FOLDER_URI_KEY] ?: ""
+        }
+        .distinctUntilChanged()
+
     val semanticSearchEnabled: Flow<Boolean> = context.dataStore.data
         .map { preferences ->
             preferences[SEMANTIC_SEARCH_ENABLED_KEY] ?: false
@@ -182,14 +249,24 @@ class FavoritesRepository(val context: Context) {
         }
         .distinctUntilChanged()
 
-    suspend fun toggleFavorite(fileName: String) {
+    suspend fun toggleFavorite(fileName: String): Boolean {
+        var isNowFavorite = false
         context.dataStore.edit { preferences ->
             val current = preferences[FAVORITES_KEY] ?: emptySet()
             if (current.contains(fileName)) {
                 preferences[FAVORITES_KEY] = current - fileName
+                isNowFavorite = false
             } else {
                 preferences[FAVORITES_KEY] = current + fileName
+                isNowFavorite = true
             }
+        }
+        return isNowFavorite
+    }
+
+    suspend fun replaceFavorites(fileNames: Set<String>) {
+        context.dataStore.edit { preferences ->
+            preferences[FAVORITES_KEY] = fileNames
         }
     }
 
@@ -274,6 +351,42 @@ class FavoritesRepository(val context: Context) {
         }
     }
 
+    suspend fun setRotationOrder(order: String) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_ORDER_KEY] = order
+        }
+    }
+
+    suspend fun setRotationWifiOnly(wifiOnly: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_WIFI_ONLY_KEY] = wifiOnly
+        }
+    }
+
+    suspend fun setRotationChargingOnly(chargingOnly: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_CHARGING_ONLY_KEY] = chargingOnly
+        }
+    }
+
+    suspend fun setRotationShowNotification(showNotification: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_SHOW_NOTIFICATION_KEY] = showNotification
+        }
+    }
+
+    suspend fun setRotationFolderUri(uri: String) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_FOLDER_URI_KEY] = uri
+        }
+    }
+
+    suspend fun setRotationLockFolderUri(uri: String) {
+        context.dataStore.edit { preferences ->
+            preferences[ROTATION_LOCK_FOLDER_URI_KEY] = uri
+        }
+    }
+
     suspend fun setRotationLastTime(
         time: Long,
         fileName: String? = null,
@@ -281,11 +394,36 @@ class FavoritesRepository(val context: Context) {
     ) {
         context.dataStore.edit { preferences ->
             preferences[ROTATION_LAST_TIME_KEY] = time
+            preferences.remove(ROTATION_LAST_ERROR_KEY)
             if (fileName != null) {
                 preferences[ROTATION_LAST_FILE_KEY] = fileName
             }
             if (lockFileName != null) {
                 preferences[ROTATION_LAST_LOCK_FILE_KEY] = lockFileName
+            }
+        }
+    }
+
+    suspend fun setRotationLastError(message: String?) {
+        context.dataStore.edit { preferences ->
+            if (message.isNullOrBlank()) {
+                preferences.remove(ROTATION_LAST_ERROR_KEY)
+            } else {
+                preferences[ROTATION_LAST_ERROR_KEY] = message
+            }
+        }
+    }
+
+    suspend fun setLastAppliedPreview(
+        homeKey: String? = null,
+        lockKey: String? = null
+    ) {
+        context.dataStore.edit { preferences ->
+            if (!homeKey.isNullOrBlank()) {
+                preferences[ROTATION_LAST_FILE_KEY] = homeKey
+            }
+            if (!lockKey.isNullOrBlank()) {
+                preferences[ROTATION_LAST_LOCK_FILE_KEY] = lockKey
             }
         }
     }
@@ -299,6 +437,12 @@ class FavoritesRepository(val context: Context) {
             target = preferences[ROTATION_TARGET_KEY] ?: "both",
             separateScreens = preferences[ROTATION_SEPARATE_SCREENS_KEY] ?: false,
             lockCategory = preferences[ROTATION_LOCK_CATEGORY_KEY] ?: "",
+            order = preferences[ROTATION_ORDER_KEY] ?: "shuffle",
+            wifiOnly = preferences[ROTATION_WIFI_ONLY_KEY] ?: false,
+            chargingOnly = preferences[ROTATION_CHARGING_ONLY_KEY] ?: false,
+            showNotification = preferences[ROTATION_SHOW_NOTIFICATION_KEY] ?: true,
+            folderUri = preferences[ROTATION_FOLDER_URI_KEY] ?: "",
+            lockFolderUri = preferences[ROTATION_LOCK_FOLDER_URI_KEY] ?: "",
             lastFile = preferences[ROTATION_LAST_FILE_KEY],
             lastLockFile = preferences[ROTATION_LAST_LOCK_FILE_KEY],
             defaultIndexEnabled = preferences[DEFAULT_INDEX_ENABLED_KEY] ?: true,

@@ -2,11 +2,15 @@ package com.notayan.wallwidgy.ui.screens
 
 import android.Manifest
 import android.app.WallpaperManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,8 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,20 +64,22 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchColors
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +99,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.notayan.wallwidgy.data.Wallpaper as WallpaperItem
+import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.ui.components.VerticalScrollStateScrollbar
+import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
 import com.notayan.wallwidgy.ui.components.WallHairlineCard
 import com.notayan.wallwidgy.ui.components.WallHairlineDivider
@@ -102,23 +117,30 @@ import com.notayan.wallwidgy.ui.components.WallRadius
 import com.notayan.wallwidgy.ui.components.WallScreenHeader
 import com.notayan.wallwidgy.ui.components.WallSecondaryPillButton
 import com.notayan.wallwidgy.ui.components.WallSectionHeading
+import com.notayan.wallwidgy.ui.components.WallSwitch
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
 import com.notayan.wallwidgy.ui.icons.Casino
 import com.notayan.wallwidgy.ui.icons.Category
 import com.notayan.wallwidgy.ui.icons.Circle
+import com.notayan.wallwidgy.ui.icons.Folder
 import com.notayan.wallwidgy.ui.icons.Palette
+import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.icons.Wallpaper
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
+import com.notayan.wallwidgy.ui.viewmodel.UiState
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
+import com.notayan.wallwidgy.worker.extractFolderDisplayName
+import com.notayan.wallwidgy.worker.listFolderImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.util.Locale
 
-private val PresetHourSet = setOf(12, 24, 48)
-private val IntervalPresets = listOf("12h" to 12, "24h" to 24, "48h" to 48, "Custom" to 0)
+private val PresetHourSet = setOf(1, 6, 24)
+private val IntervalPresets = listOf("1h" to 1, "6h" to 6, "24h" to 24, "Custom" to 0)
 private val RotationColorOptions = listOf(
     "red" to Color(0xFFE53935),
     "blue" to Color(0xFF1E88E5),
@@ -134,22 +156,13 @@ private val RotationColorOptions = listOf(
 )
 
 @Composable
-private fun autoRotateSwitchColors(): SwitchColors {
-    val tokens = WallTheme.tokens
-    return SwitchDefaults.colors(
-        checkedThumbColor = tokens.onAccent,
-        checkedTrackColor = tokens.accent,
-        uncheckedThumbColor = tokens.textSecondary,
-        uncheckedTrackColor = tokens.control,
-        uncheckedBorderColor = tokens.borderStrong
-    )
-}
-
-@Composable
 fun AutoWallpaperScreen(
-    viewModel: WallpaperViewModel
+    viewModel: WallpaperViewModel,
+    hasUpdateAvailable: Boolean = false,
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val tokens = WallTheme.tokens
     val focusManager = LocalFocusManager.current
     val layout = rememberWallLayout()
 
@@ -160,36 +173,98 @@ fun AutoWallpaperScreen(
     val target by viewModel.rotationTarget.collectAsState()
     val separateScreens by viewModel.rotationSeparateScreens.collectAsState()
     val lockCategory by viewModel.rotationLockCategory.collectAsState()
+    val order by viewModel.rotationOrder.collectAsState()
+    val wifiOnly by viewModel.rotationWifiOnly.collectAsState()
+    val chargingOnly by viewModel.rotationChargingOnly.collectAsState()
+    val showNotification by viewModel.rotationShowNotification.collectAsState()
+    val folderUri by viewModel.rotationFolderUri.collectAsState()
+    val lockFolderUri by viewModel.rotationLockFolderUri.collectAsState()
     val lastTime by viewModel.rotationLastTime.collectAsState()
+    val lastFile by viewModel.rotationLastFile.collectAsState()
+    val lastLockFile by viewModel.rotationLastLockFile.collectAsState()
+    val lastError by viewModel.rotationLastError.collectAsState()
     val categories by viewModel.availableCategories.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
     val cachedPreviews by viewModel.systemWallpaperPreviews.collectAsState()
 
-    val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_IMAGES
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-
     var hasStoragePermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(hasWallpaperReadPermission(context))
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasStoragePermission = granted
+    ) {
+        hasStoragePermission = hasWallpaperReadPermission(context)
+        if (hasStoragePermission) {
+            viewModel.invalidateSystemWallpaperPreviews()
+        }
     }
 
-    var isWpLoading by remember(cachedPreviews) { mutableStateOf(cachedPreviews == null) }
-
-    LaunchedEffect(hasStoragePermission, cachedPreviews == null) {
-        if (cachedPreviews != null && !hasStoragePermission) {
-            isWpLoading = false
-            return@LaunchedEffect
+    var previewRefreshTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowPermitted = hasWallpaperReadPermission(context)
+                if (nowPermitted && !hasStoragePermission) {
+                    hasStoragePermission = true
+                    viewModel.invalidateSystemWallpaperPreviews()
+                    previewRefreshTick++
+                } else {
+                    hasStoragePermission = nowPermitted
+                }
+            }
         }
-        if (cachedPreviews != null) {
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val requestWallpaperPreviewPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val appIntent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            val fallbackIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            runCatching { context.startActivity(appIntent) }
+                .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+        } else {
+            permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    val homeFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setRotationFolderUri(uri.toString())
+        }
+    }
+
+    val lockFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setRotationLockFolderUri(uri.toString())
+        }
+    }
+
+    var isWpLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(hasStoragePermission, lastTime, previewRefreshTick, cachedPreviews == null) {
+        if (cachedPreviews?.first != null && previewRefreshTick == 0 && lastTime == 0L) {
             isWpLoading = false
             return@LaunchedEffect
         }
@@ -201,21 +276,49 @@ fun AutoWallpaperScreen(
         isWpLoading = false
     }
 
-    val durationPreset = remember(duration) {
-        when (duration) {
-            12 -> "12h"
-            24 -> "24h"
-            48 -> "48h"
-            else -> "custom"
+    val homeFolderCount by produceState(initialValue = 0, folderUri) {
+        value = if (folderUri.isNotBlank()) {
+            withContext(Dispatchers.IO) { listFolderImages(context.applicationContext, folderUri).size }
+        } else {
+            0
         }
     }
-    var customHoursText by remember(duration) {
-        mutableStateOf(if (duration !in PresetHourSet) duration.toString() else "6")
+    val lockFolderCount by produceState(initialValue = 0, lockFolderUri) {
+        value = if (lockFolderUri.isNotBlank()) {
+            withContext(Dispatchers.IO) { listFolderImages(context.applicationContext, lockFolderUri).size }
+        } else {
+            0
+        }
+    }
+
+    val catalogWallpapers = remember(uiState) {
+        (uiState as? UiState.Success)?.wallpapers.orEmpty()
+    }
+    val homeFallbackModel = remember(lastFile, catalogWallpapers) {
+        resolveLastPreviewModel(lastFile, catalogWallpapers)
+    }
+    val lockFallbackModel = remember(lastLockFile, lastFile, separateScreens, catalogWallpapers) {
+        val lockKey = if (separateScreens && !lastLockFile.isNullOrBlank()) lastLockFile else lastFile
+        resolveLastPreviewModel(lockKey, catalogWallpapers)
+    }
+
+    var isCustomMode by rememberSaveable { mutableStateOf(duration !in PresetHourSet) }
+    var customHoursText by rememberSaveable {
+        mutableStateOf(if (duration !in PresetHourSet) duration.toString() else "12")
+    }
+
+    LaunchedEffect(duration) {
+        if (duration !in PresetHourSet) {
+            isCustomMode = true
+            if (customHoursText.toIntOrNull() != duration) {
+                customHoursText = duration.toString()
+            }
+        }
     }
 
     // Debounce custom-hours updates so typing doesn't reschedule WorkManager per keystroke on Main
-    LaunchedEffect(customHoursText, durationPreset) {
-        if (durationPreset != "custom") return@LaunchedEffect
+    LaunchedEffect(customHoursText, isCustomMode) {
+        if (!isCustomMode) return@LaunchedEffect
         val parsed = customHoursText.toIntOrNull() ?: return@LaunchedEffect
         if (parsed <= 0 || parsed == duration) return@LaunchedEffect
         delay(350L)
@@ -252,8 +355,10 @@ fun AutoWallpaperScreen(
     }
 
     val onSelectMode: (String, String) -> Unit = { newMode, defaultVal ->
-        viewModel.setRotationMode(newMode)
-        viewModel.setRotationValue(defaultVal)
+        viewModel.setRotationMode(context, newMode)
+        if (newMode != "folder") {
+            viewModel.setRotationValue(defaultVal)
+        }
     }
 
     val onCustomHoursChange: (String) -> Unit = { text ->
@@ -261,18 +366,31 @@ fun AutoWallpaperScreen(
     }
 
     val onSelectPresetHours: (Int) -> Unit = { hrs ->
+        isCustomMode = false
         viewModel.setRotationDuration(context, hrs)
+    }
+
+    val onSelectCustomMode: () -> Unit = {
+        isCustomMode = true
+        val parsed = customHoursText.toIntOrNull()
+        if (parsed != null && parsed > 0 && parsed != duration) {
+            viewModel.setRotationDuration(context, parsed)
+        }
     }
 
     val onDoneIme: () -> Unit = {
         focusManager.clearFocus()
         val parsed = customHoursText.toIntOrNull()
-        if (durationPreset == "custom" && parsed != null && parsed > 0 && parsed != duration) {
+        if (isCustomMode && parsed != null && parsed > 0 && parsed != duration) {
             viewModel.setRotationDuration(context, parsed)
         }
     }
 
     val onRotateNow: () -> Unit = {
+        val parsed = customHoursText.toIntOrNull()
+        if (isCustomMode && parsed != null && parsed > 0 && parsed != duration) {
+            viewModel.setRotationDuration(context, parsed)
+        }
         viewModel.rotateNow(context)
         Toast.makeText(context, "Queued wallpaper update", Toast.LENGTH_SHORT).show()
     }
@@ -287,11 +405,35 @@ fun AutoWallpaperScreen(
             subtitle = if (enabled) "Every ${duration}h on ${target.replaceFirstChar { it.uppercase() }}" else "Automatic updates off",
             horizontalPadding = layout.horizontalPadding
         ) {
-            Switch(
-                checked = enabled,
-                onCheckedChange = { viewModel.setRotationEnabled(context, it) },
-                colors = autoRotateSwitchColors()
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                WallSwitch(
+                    checked = enabled,
+                    onCheckedChange = { viewModel.setRotationEnabled(context, it) }
+                )
+                if (!layout.isWide) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        WallCircleIconButton(
+                            icon = WallIcons.SettingsOutlined,
+                            contentDescription = "Settings",
+                            containerColor = tokens.control,
+                            borderColor = tokens.border,
+                            onClick = onOpenSettings
+                        )
+                        if (hasUpdateAvailable) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accent)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Box(
@@ -303,6 +445,7 @@ fun AutoWallpaperScreen(
             if (layout.isWide) {
                 val leftScroll = rememberScrollState()
                 val rightScroll = rememberScrollState()
+                val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Row(
                     modifier = Modifier
                         .widthIn(max = 1080.dp)
@@ -314,25 +457,32 @@ fun AutoWallpaperScreen(
                         modifier = Modifier
                             .weight(0.44f)
                             .fillMaxHeight()
-                            .verticalScroll(leftScroll),
+                            .verticalScroll(leftScroll)
+                            .padding(bottom = 104.dp + navBottomInset),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (!hasStoragePermission) {
-                            PermissionPromptCard(onGrant = { permissionLauncher.launch(requiredPermission) })
+                        if (!hasStoragePermission && homeWallpaperBitmap == null && homeFallbackModel == null) {
+                            PermissionPromptCard(onGrant = requestWallpaperPreviewPermission)
                         }
                         TargetScreensCard(
                             homeWallpaper = homeWallpaperBitmap,
                             lockWallpaper = lockWallpaperBitmap,
+                            homeFallbackModel = homeFallbackModel,
+                            lockFallbackModel = lockFallbackModel,
                             homeSelected = homeSelected,
                             lockSelected = lockSelected,
                             separateScreens = separateScreensActive,
                             isLoading = isWpLoading,
+                            onRefreshPreviews = {
+                                viewModel.invalidateSystemWallpaperPreviews()
+                                previewRefreshTick++
+                            },
                             onToggleHome = toggleHomeTarget,
                             onToggleLock = toggleLockTarget,
                             onToggleSeparateScreens = onToggleSeparateScreens
                         )
-                        if (enabled) {
-                            RotationStatusCard(lastTime = lastTime, duration = duration)
+                        if (enabled || !lastError.isNullOrBlank()) {
+                            RotationStatusCard(lastTime = lastTime, duration = duration, lastError = lastError)
                         }
                     }
 
@@ -345,7 +495,7 @@ fun AutoWallpaperScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rightScroll)
-                                .padding(bottom = 16.dp),
+                                .padding(bottom = 104.dp + navBottomInset),
                             verticalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
                             RotationSourceSection(
@@ -354,29 +504,52 @@ fun AutoWallpaperScreen(
                                 lockCategory = lockCategory,
                                 separateScreens = separateScreensActive,
                                 categories = categories,
+                                folderUri = folderUri,
+                                lockFolderUri = lockFolderUri,
+                                homeFolderCount = homeFolderCount,
+                                lockFolderCount = lockFolderCount,
                                 onSelectMode = onSelectMode,
                                 onSelectValue = viewModel::setRotationValue,
-                                onSelectLockCategory = viewModel::setRotationLockCategory
+                                onSelectLockCategory = viewModel::setRotationLockCategory,
+                                onPickHomeFolder = { homeFolderLauncher.launch(null) },
+                                onPickLockFolder = { lockFolderLauncher.launch(null) },
+                                onClearLockFolder = { viewModel.setRotationLockFolderUri("") }
                             )
 
                             IntervalSection(
                                 duration = duration,
-                                durationPreset = durationPreset,
+                                isCustomMode = isCustomMode,
                                 customHoursText = customHoursText,
                                 onCustomHoursChange = onCustomHoursChange,
                                 onSelectPresetHours = onSelectPresetHours,
+                                onSelectCustomMode = onSelectCustomMode,
                                 onDoneIme = onDoneIme
+                            )
+
+                            RotationPreferencesCard(
+                                order = order,
+                                wifiOnly = wifiOnly,
+                                chargingOnly = chargingOnly,
+                                showNotification = showNotification,
+                                isFolderMode = mode == "folder",
+                                onSelectOrder = viewModel::setRotationOrder,
+                                onToggleWifiOnly = { viewModel.setRotationWifiOnly(context, it) },
+                                onToggleChargingOnly = { viewModel.setRotationChargingOnly(context, it) },
+                                onToggleShowNotification = viewModel::setRotationShowNotification
                             )
 
                             WallPrimaryPillButton(
                                 text = "Rotate now",
                                 icon = Icons.Outlined.Refresh,
-                                enabled = enabled,
+                                enabled = enabled && (mode != "folder" || folderUri.isNotBlank()),
                                 onClick = onRotateNow,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        VerticalScrollStateScrollbar(scrollState = rightScroll)
+                        VerticalScrollStateScrollbar(
+                            scrollState = rightScroll,
+                            bottomPadding = 96.dp + navBottomInset
+                        )
                     }
                 }
             } else {
@@ -394,17 +567,23 @@ fun AutoWallpaperScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    if (!hasStoragePermission) {
-                        PermissionPromptCard(onGrant = { permissionLauncher.launch(requiredPermission) })
+                    if (!hasStoragePermission && homeWallpaperBitmap == null && homeFallbackModel == null) {
+                        PermissionPromptCard(onGrant = requestWallpaperPreviewPermission)
                     }
 
                     TargetScreensCard(
                         homeWallpaper = homeWallpaperBitmap,
                         lockWallpaper = lockWallpaperBitmap,
+                        homeFallbackModel = homeFallbackModel,
+                        lockFallbackModel = lockFallbackModel,
                         homeSelected = homeSelected,
                         lockSelected = lockSelected,
                         separateScreens = separateScreensActive,
                         isLoading = isWpLoading,
+                        onRefreshPreviews = {
+                            viewModel.invalidateSystemWallpaperPreviews()
+                            previewRefreshTick++
+                        },
                         onToggleHome = toggleHomeTarget,
                         onToggleLock = toggleLockTarget,
                         onToggleSeparateScreens = onToggleSeparateScreens
@@ -416,28 +595,48 @@ fun AutoWallpaperScreen(
                         lockCategory = lockCategory,
                         separateScreens = separateScreensActive,
                         categories = categories,
+                        folderUri = folderUri,
+                        lockFolderUri = lockFolderUri,
+                        homeFolderCount = homeFolderCount,
+                        lockFolderCount = lockFolderCount,
                         onSelectMode = onSelectMode,
                         onSelectValue = viewModel::setRotationValue,
-                        onSelectLockCategory = viewModel::setRotationLockCategory
+                        onSelectLockCategory = viewModel::setRotationLockCategory,
+                        onPickHomeFolder = { homeFolderLauncher.launch(null) },
+                        onPickLockFolder = { lockFolderLauncher.launch(null) },
+                        onClearLockFolder = { viewModel.setRotationLockFolderUri("") }
                     )
 
                     IntervalSection(
                         duration = duration,
-                        durationPreset = durationPreset,
+                        isCustomMode = isCustomMode,
                         customHoursText = customHoursText,
                         onCustomHoursChange = onCustomHoursChange,
                         onSelectPresetHours = onSelectPresetHours,
+                        onSelectCustomMode = onSelectCustomMode,
                         onDoneIme = onDoneIme
                     )
 
-                    if (enabled) {
-                        RotationStatusCard(lastTime = lastTime, duration = duration)
+                    RotationPreferencesCard(
+                        order = order,
+                        wifiOnly = wifiOnly,
+                        chargingOnly = chargingOnly,
+                        showNotification = showNotification,
+                        isFolderMode = mode == "folder",
+                        onSelectOrder = viewModel::setRotationOrder,
+                        onToggleWifiOnly = { viewModel.setRotationWifiOnly(context, it) },
+                        onToggleChargingOnly = { viewModel.setRotationChargingOnly(context, it) },
+                        onToggleShowNotification = viewModel::setRotationShowNotification
+                    )
+
+                    if (enabled || !lastError.isNullOrBlank()) {
+                        RotationStatusCard(lastTime = lastTime, duration = duration, lastError = lastError)
                     }
 
                     WallPrimaryPillButton(
                         text = "Rotate now",
                         icon = Icons.Outlined.Refresh,
-                        enabled = enabled,
+                        enabled = enabled && (mode != "folder" || folderUri.isNotBlank()),
                         onClick = onRotateNow,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -448,6 +647,17 @@ fun AutoWallpaperScreen(
                 )
             }
         }
+    }
+}
+
+private fun hasWallpaperReadPermission(context: android.content.Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Environment.isExternalStorageManager()
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
     }
 }
 
@@ -470,6 +680,8 @@ private fun loadSystemWallpaperPreviews(appContext: android.content.Context): Pa
             wm.drawable
         }
         drawableToPreviewImageBitmap(drawable)
+    }.getOrNull() ?: runCatching {
+        drawableToPreviewImageBitmap(wm.peekDrawable())
     }.getOrNull()
 
     val lockBitmap = runCatching {
@@ -478,7 +690,8 @@ private fun loadSystemWallpaperPreviews(appContext: android.content.Context): Pa
                 wm.getWallpaperFile(WallpaperManager.FLAG_LOCK)?.use { pfd ->
                     decodeScaledWallpaper(pfd.fileDescriptor)
                 } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    drawableToPreviewImageBitmap(wm.getFastDrawable(WallpaperManager.FLAG_LOCK))
+                    drawableToPreviewImageBitmap(wm.getDrawable(WallpaperManager.FLAG_LOCK))
+                        ?: drawableToPreviewImageBitmap(wm.getFastDrawable(WallpaperManager.FLAG_LOCK))
                 } else {
                     null
                 }
@@ -511,7 +724,11 @@ private fun PermissionPromptCard(onGrant: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Allow media permission to preview your active wallpaper.",
+                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        "Allow file access so Android lets WallWidgy read your active wallpapers"
+                    } else {
+                        "Allow media access to preview your active wallpapers"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -524,21 +741,57 @@ private fun PermissionPromptCard(onGrant: () -> Unit) {
     }
 }
 
+private fun resolveLastPreviewModel(
+    lastFileKey: String?,
+    catalog: List<WallpaperItem>
+): Any? {
+    val clean = lastFileKey?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    if (clean.startsWith("content://", ignoreCase = true) || clean.startsWith("http", ignoreCase = true)) {
+        return clean
+    }
+    val matched = catalog.firstOrNull { it.fileName.equals(clean, ignoreCase = true) }
+    return matched?.cacheUrl
+}
+
 @Composable
 private fun TargetScreensCard(
     homeWallpaper: ImageBitmap?,
     lockWallpaper: ImageBitmap?,
+    homeFallbackModel: Any?,
+    lockFallbackModel: Any?,
     homeSelected: Boolean,
     lockSelected: Boolean,
     separateScreens: Boolean,
     isLoading: Boolean,
+    onRefreshPreviews: () -> Unit,
     onToggleHome: () -> Unit,
     onToggleLock: () -> Unit,
     onToggleSeparateScreens: (Boolean) -> Unit
 ) {
     val tokens = WallTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        WallSectionHeading(title = "Target screens")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            WallSectionHeading(
+                title = "Target screens",
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onRefreshPreviews,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "Refresh screen previews",
+                    tint = tokens.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
         WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -547,6 +800,7 @@ private fun TargetScreensCard(
                 ScreenTargetPreviewItem(
                     label = "Home screen",
                     wallpaper = homeWallpaper,
+                    fallbackModel = homeFallbackModel,
                     selected = homeSelected,
                     isLoading = isLoading,
                     onClick = onToggleHome,
@@ -555,6 +809,7 @@ private fun TargetScreensCard(
                 ScreenTargetPreviewItem(
                     label = "Lock screen",
                     wallpaper = lockWallpaper,
+                    fallbackModel = lockFallbackModel,
                     selected = lockSelected,
                     isLoading = isLoading,
                     onClick = onToggleLock,
@@ -585,10 +840,9 @@ private fun TargetScreensCard(
                             color = tokens.textSecondary
                         )
                     }
-                    Switch(
+                    WallSwitch(
                         checked = separateScreens,
-                        onCheckedChange = onToggleSeparateScreens,
-                        colors = autoRotateSwitchColors()
+                        onCheckedChange = onToggleSeparateScreens
                     )
                 }
             }
@@ -600,6 +854,7 @@ private fun TargetScreensCard(
 private fun ScreenTargetPreviewItem(
     label: String,
     wallpaper: ImageBitmap?,
+    fallbackModel: Any?,
     selected: Boolean,
     isLoading: Boolean,
     onClick: () -> Unit,
@@ -617,6 +872,7 @@ private fun ScreenTargetPreviewItem(
     ) {
         PhoneMockup(
             wallpaper = wallpaper,
+            fallbackModel = fallbackModel,
             selected = selected,
             accentColor = tokens.accent,
             isLoading = isLoading
@@ -644,7 +900,6 @@ private fun ScreenTargetPreviewItem(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RotationSourceSection(
     mode: String,
@@ -652,52 +907,178 @@ private fun RotationSourceSection(
     lockCategory: String,
     separateScreens: Boolean,
     categories: List<String>,
+    folderUri: String,
+    lockFolderUri: String,
+    homeFolderCount: Int,
+    lockFolderCount: Int,
     onSelectMode: (String, String) -> Unit,
     onSelectValue: (String) -> Unit,
-    onSelectLockCategory: (String) -> Unit
+    onSelectLockCategory: (String) -> Unit,
+    onPickHomeFolder: () -> Unit,
+    onPickLockFolder: () -> Unit,
+    onClearLockFolder: () -> Unit
 ) {
     val tokens = WallTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         WallSectionHeading(title = "Rotation source")
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SourceCard(
+                    title = "Random",
+                    description = "All wallpapers",
+                    selected = mode == "random",
+                    icon = Icons.Outlined.Casino,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = { onSelectMode("random", "") }
+                )
+                SourceCard(
+                    title = "Favorites",
+                    description = "Saved favorites",
+                    selected = mode == "favorites",
+                    icon = Icons.Outlined.FavoriteBorder,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = { onSelectMode("favorites", "") }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SourceCard(
+                    title = "Category",
+                    description = "Match category",
+                    selected = mode == "category",
+                    icon = Icons.Outlined.Category,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = { onSelectMode("category", categories.firstOrNull() ?: "") }
+                )
+                SourceCard(
+                    title = "Color",
+                    description = "Match tone",
+                    selected = mode == "color",
+                    icon = Icons.Outlined.Palette,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = { onSelectMode("color", "blue") }
+                )
+            }
+
+            CompactSourceRowCard(
+                title = "Device folder",
+                description = if (folderUri.isBlank()) {
+                    "Rotate photos from a local folder"
+                } else {
+                    "${extractFolderDisplayName(folderUri)} · $homeFolderCount images"
+                },
+                selected = mode == "folder",
+                icon = Icons.Outlined.Folder,
+                onClick = { onSelectMode("folder", "") }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = mode == "folder",
+            enter = fadeIn(tween(180, easing = WallEase)) + expandVertically(tween(200, easing = WallEase)),
+            exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
         ) {
-            SourceCard(
-                title = "Random",
-                description = "Pick across all wallpapers",
-                selected = mode == "random",
-                icon = Icons.Outlined.Casino,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectMode("random", "") }
-            )
-            SourceCard(
-                title = "Favorites",
-                description = "Only saved wallpapers",
-                selected = mode == "favorites",
-                icon = Icons.Outlined.FavoriteBorder,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectMode("favorites", "") }
-            )
-            SourceCard(
-                title = "Category",
-                description = "Match a chosen category",
-                selected = mode == "category",
-                icon = Icons.Outlined.Category,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectMode("category", categories.firstOrNull() ?: "") }
-            )
-            SourceCard(
-                title = "Color",
-                description = "Filter by primary tone",
-                selected = mode == "color",
-                icon = Icons.Outlined.Palette,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectMode("color", "blue") }
-            )
+            WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (separateScreens) "Home screen folder" else "Selected folder",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (folderUri.isBlank()) {
+                                    "Choose any image folder on your device"
+                                } else {
+                                    "${extractFolderDisplayName(folderUri)} ($homeFolderCount images)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        WallSecondaryPillButton(
+                            text = if (folderUri.isBlank()) "Choose" else "Change",
+                            onClick = onPickHomeFolder
+                        )
+                    }
+
+                    if (separateScreens) {
+                        WallHairlineDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Lock screen folder",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = if (lockFolderUri.isBlank()) {
+                                        "Using main folder (picks a separate image)"
+                                    } else {
+                                        "${extractFolderDisplayName(lockFolderUri)} ($lockFolderCount images)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (lockFolderUri.isNotBlank()) {
+                                    WallSecondaryPillButton(
+                                        text = "Reset",
+                                        onClick = onClearLockFolder
+                                    )
+                                }
+                                WallSecondaryPillButton(
+                                    text = if (lockFolderUri.isBlank()) "Pick" else "Change",
+                                    onClick = onPickLockFolder
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -853,10 +1234,11 @@ private fun CategoryDropdownField(
 @Composable
 private fun IntervalSection(
     duration: Int,
-    durationPreset: String,
+    isCustomMode: Boolean,
     customHoursText: String,
     onCustomHoursChange: (String) -> Unit,
     onSelectPresetHours: (Int) -> Unit,
+    onSelectCustomMode: () -> Unit,
     onDoneIme: () -> Unit
 ) {
     val tokens = WallTheme.tokens
@@ -868,15 +1250,18 @@ private fun IntervalSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IntervalPresets.forEach { (label, hrs) ->
-                val isSelected = (label == "Custom" && durationPreset == "custom") ||
-                    (label != "Custom" && durationPreset != "custom" && duration == hrs)
+                val isSelected = if (label == "Custom") {
+                    isCustomMode
+                } else {
+                    !isCustomMode && duration == hrs
+                }
 
                 Surface(
                     onClick = {
                         if (label != "Custom") {
                             onSelectPresetHours(hrs)
                         } else {
-                            onSelectPresetHours(customHoursText.toIntOrNull() ?: 6)
+                            onSelectCustomMode()
                         }
                     },
                     shape = RoundedCornerShape(WallRadius.control),
@@ -906,7 +1291,7 @@ private fun IntervalSection(
         }
 
         AnimatedVisibility(
-            visible = durationPreset == "custom",
+            visible = isCustomMode,
             enter = fadeIn(tween(180, easing = WallEase)) + expandVertically(tween(200, easing = WallEase)),
             exit = fadeOut(tween(150, easing = WallEase)) + shrinkVertically(tween(180, easing = WallEase))
         ) {
@@ -914,7 +1299,7 @@ private fun IntervalSection(
                 value = customHoursText,
                 onValueChange = onCustomHoursChange,
                 label = { Text("Hours interval") },
-                placeholder = { Text("6") },
+                placeholder = { Text("12") },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done
@@ -937,7 +1322,11 @@ private fun IntervalSection(
 }
 
 @Composable
-private fun RotationStatusCard(lastTime: Long, duration: Int) {
+private fun RotationStatusCard(
+    lastTime: Long,
+    duration: Int,
+    lastError: String? = null
+) {
     val tokens = WallTheme.tokens
     val (lastRotatedText, nextRotationText) = remember(lastTime, duration) {
         if (lastTime == 0L) {
@@ -1000,18 +1389,169 @@ private fun RotationStatusCard(lastTime: Long, duration: Int) {
                     color = tokens.textPrimary
                 )
             }
+
+            if (!lastError.isNullOrBlank()) {
+                WallHairlineDivider()
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Last issue",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Text(
+                        text = lastError,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RotationPreferencesCard(
+    order: String,
+    wifiOnly: Boolean,
+    chargingOnly: Boolean,
+    showNotification: Boolean,
+    isFolderMode: Boolean,
+    onSelectOrder: (String) -> Unit,
+    onToggleWifiOnly: (Boolean) -> Unit,
+    onToggleChargingOnly: (Boolean) -> Unit,
+    onToggleShowNotification: (Boolean) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallSectionHeading(title = "Rotation options")
+
+        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Playback order",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = tokens.textPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("shuffle" to "Shuffle", "sequential" to "In order").forEach { (key, label) ->
+                            val selected = order == key
+                            Surface(
+                                onClick = { onSelectOrder(key) },
+                                shape = RoundedCornerShape(WallRadius.control),
+                                color = if (selected) tokens.accent else tokens.control,
+                                border = BorderStroke(1.dp, if (selected) tokens.accent else tokens.border),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) tokens.onAccent else tokens.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                WallHairlineDivider()
+
+                RotationSwitchRow(
+                    title = "Wi-Fi only",
+                    subtitle = if (isFolderMode) {
+                        "Local folder runs offline"
+                    } else {
+                        "Wait for unmetered Wi-Fi before downloading"
+                    },
+                    checked = wifiOnly && !isFolderMode,
+                    enabled = !isFolderMode,
+                    onCheckedChange = onToggleWifiOnly
+                )
+
+                WallHairlineDivider()
+
+                RotationSwitchRow(
+                    title = "While charging",
+                    subtitle = "Rotate wallpapers only while plugged in",
+                    checked = chargingOnly,
+                    enabled = true,
+                    onCheckedChange = onToggleChargingOnly
+                )
+
+                WallHairlineDivider()
+
+                RotationSwitchRow(
+                    title = "Update notifications",
+                    subtitle = "Show an alert whenever the wallpaper changes",
+                    checked = showNotification,
+                    enabled = true,
+                    onCheckedChange = onToggleShowNotification
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RotationSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val tokens = WallTheme.tokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) tokens.textPrimary else tokens.textSecondary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+        }
+        WallSwitch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 
 @Composable
 private fun PhoneMockup(
     wallpaper: ImageBitmap?,
+    fallbackModel: Any?,
     selected: Boolean,
     accentColor: Color,
     isLoading: Boolean
 ) {
     val tokens = WallTheme.tokens
+    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(WallRadius.card),
         color = tokens.control,
@@ -1022,12 +1562,28 @@ private fun PhoneMockup(
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.58f)
+            .aspectRatio(0.62f)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (wallpaper != null) {
                 Image(
                     bitmap = wallpaper,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (fallbackModel != null) {
+                val req = remember(fallbackModel, context) {
+                    ImageRequest.Builder(context)
+                        .data(fallbackModel)
+                        .size(360, 700)
+                        .precision(Precision.INEXACT)
+                        .bitmapConfig(Bitmap.Config.RGB_565)
+                        .crossfade(140)
+                        .build()
+                }
+                AsyncImage(
+                    model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1043,43 +1599,48 @@ private fun PhoneMockup(
                         imageVector = Icons.Outlined.Wallpaper,
                         contentDescription = null,
                         tint = tokens.textSecondary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
             if (isLoading) {
-                CircularProgressIndicator(
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(22.dp),
-                    color = accentColor,
-                    strokeWidth = 2.dp
-                )
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = accentColor,
+                        strokeWidth = 2.dp
+                    )
+                }
             }
         }
     }
 }
 
-private fun decodeScaledWallpaper(fd: FileDescriptor, maxSidePx: Int = 420): ImageBitmap? {
+private fun decodeScaledWallpaper(fd: FileDescriptor, maxSidePx: Int = 540): ImageBitmap? {
+    val bytes = runCatching {
+        runCatching { android.system.Os.lseek(fd, 0L, android.system.OsConstants.SEEK_SET) }
+        FileInputStream(fd).readBytes()
+    }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFileDescriptor(fd, null, bounds)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
     var sampleSize = 1
     while (bounds.outWidth / (sampleSize * 2) >= maxSidePx && bounds.outHeight / (sampleSize * 2) >= maxSidePx) {
         sampleSize *= 2
     }
-    try {
-        android.system.Os.lseek(fd, 0L, android.system.OsConstants.SEEK_SET)
-    } catch (_: Throwable) {
-        return null
-    }
     val decodeOpts = BitmapFactory.Options().apply {
         inSampleSize = sampleSize
         inPreferredConfig = Bitmap.Config.RGB_565
     }
-    val decoded = BitmapFactory.decodeFileDescriptor(fd, null, decodeOpts) ?: return null
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
     val maxDim = maxOf(decoded.width, decoded.height)
     if (maxDim <= maxSidePx) {
         return decoded.asImageBitmap()
@@ -1124,16 +1685,16 @@ private fun SourceCard(
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
         shadowElevation = 0.dp,
-        modifier = modifier.defaultMinSize(minHeight = 112.dp)
+        modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .background(
                         color = if (selected) tokens.accent.copy(alpha = 0.18f) else tokens.control,
                         shape = RoundedCornerShape(WallRadius.control)
@@ -1157,9 +1718,73 @@ private fun SourceCard(
                 )
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary,
-                    maxLines = 2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactSourceRowCard(
+    title: String,
+    description: String,
+    selected: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val cardBg = if (selected) tokens.accent.copy(alpha = 0.12f) else tokens.card
+    val cardBorder = if (selected) tokens.accent else tokens.border
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(WallRadius.card),
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
+        shadowElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        color = if (selected) tokens.accent.copy(alpha = 0.18f) else tokens.control,
+                        shape = RoundedCornerShape(WallRadius.control)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (selected) tokens.accent else tokens.textPrimary,
+                    maxLines = 1
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
