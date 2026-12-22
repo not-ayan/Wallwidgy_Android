@@ -2,6 +2,8 @@ package com.notayan.wallwidgy.ui.screens
 
 import android.Manifest
 import android.app.WallpaperManager
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -10,6 +12,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,6 +83,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,6 +129,7 @@ import com.notayan.wallwidgy.ui.icons.Category
 import com.notayan.wallwidgy.ui.icons.Circle
 import com.notayan.wallwidgy.ui.icons.Folder
 import com.notayan.wallwidgy.ui.icons.Palette
+import com.notayan.wallwidgy.ui.icons.Download
 import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.icons.Wallpaper
 import com.notayan.wallwidgy.ui.theme.WallTheme
@@ -134,6 +140,7 @@ import com.notayan.wallwidgy.worker.extractFolderDisplayName
 import com.notayan.wallwidgy.worker.listFolderImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
 import java.io.FileInputStream
@@ -262,6 +269,33 @@ fun AutoWallpaperScreen(
     }
 
     var isWpLoading by remember { mutableStateOf(true) }
+    var isSavingCurrentWallpapers by remember { mutableStateOf(false) }
+    val saveScope = rememberCoroutineScope()
+
+    val saveCurrentWallpapers: () -> Unit = {
+        if (!isSavingCurrentWallpapers) {
+            if (!hasStoragePermission && cachedPreviews?.first == null) {
+                Toast.makeText(
+                    context,
+                    "Allow access so Wallwidgy can read your current wallpapers",
+                    Toast.LENGTH_SHORT
+                ).show()
+                requestWallpaperPreviewPermission()
+            } else {
+                isSavingCurrentWallpapers = true
+                saveScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        saveCurrentSystemWallpapers(context.applicationContext)
+                    }
+                    isSavingCurrentWallpapers = false
+                    Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                    if (result.needsPermission) {
+                        requestWallpaperPreviewPermission()
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(hasStoragePermission, lastTime, previewRefreshTick, cachedPreviews == null) {
         if (cachedPreviews?.first != null && previewRefreshTick == 0 && lastTime == 0L) {
@@ -473,6 +507,8 @@ fun AutoWallpaperScreen(
                             lockSelected = lockSelected,
                             separateScreens = separateScreensActive,
                             isLoading = isWpLoading,
+                            isSavingCurrent = isSavingCurrentWallpapers,
+                            onSaveCurrent = saveCurrentWallpapers,
                             onRefreshPreviews = {
                                 viewModel.invalidateSystemWallpaperPreviews()
                                 previewRefreshTick++
@@ -580,6 +616,8 @@ fun AutoWallpaperScreen(
                         lockSelected = lockSelected,
                         separateScreens = separateScreensActive,
                         isLoading = isWpLoading,
+                        isSavingCurrent = isSavingCurrentWallpapers,
+                        onSaveCurrent = saveCurrentWallpapers,
                         onRefreshPreviews = {
                             viewModel.invalidateSystemWallpaperPreviews()
                             previewRefreshTick++
@@ -754,6 +792,191 @@ private fun resolveLastPreviewModel(
     return matched?.cacheUrl
 }
 
+private data class SaveWallpapersResult(
+    val savedCount: Int,
+    val message: String,
+    val needsPermission: Boolean = false
+)
+
+private fun saveCurrentSystemWallpapers(appContext: Context): SaveWallpapersResult {
+    val wm = WallpaperManager.getInstance(appContext)
+    val timestamp = System.currentTimeMillis()
+    val savedLabels = mutableListOf<String>()
+
+    fun detectImageFormat(bytes: ByteArray): Pair<String, String> {
+        return when {
+            bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() -> "image/png" to "png"
+            bytes.size >= 12 &&
+                bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+                bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+                bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte() -> "image/webp" to "webp"
+            else -> "image/jpeg" to "jpg"
+        }
+    }
+
+    fun writeStreamToMediaStore(label: String, pfd: ParcelFileDescriptor): Boolean {
+        val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        if (bytes.isEmpty()) return false
+        val (mime, ext) = detectImageFormat(bytes)
+        val fileName = "Wallwidgy_${label}_$timestamp.$ext"
+        return insertBytesToGallery(appContext, fileName, mime, bytes)
+    }
+
+    fun writeBitmapToMediaStore(label: String, bitmap: Bitmap): Boolean {
+        val fileName = "Wallwidgy_${label}_$timestamp.png"
+        val resolver = appContext.contentResolver
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val details = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Wallwidgy")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(collection, details) ?: return false
+        return try {
+            val ok = resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            } == true
+            if (ok && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                details.clear()
+                details.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, details, null, null)
+            } else if (!ok) {
+                resolver.delete(uri, null, null)
+            }
+            ok
+        } catch (_: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            false
+        }
+    }
+
+    fun saveScreen(flag: Int, label: String): Boolean {
+        val rawSaved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                wm.getWallpaperFile(flag)?.use { pfd -> writeStreamToMediaStore(label, pfd) } ?: false
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (rawSaved) return true
+
+        val drawable = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                wm.getDrawable(flag)
+            } else if (flag == WallpaperManager.FLAG_SYSTEM) {
+                @Suppress("DEPRECATION")
+                wm.drawable
+            } else {
+                null
+            }
+        }.getOrNull() ?: if (flag == WallpaperManager.FLAG_SYSTEM) {
+            runCatching { wm.peekDrawable() }.getOrNull()
+        } else {
+            null
+        } ?: return false
+
+        val bitmap = runCatching {
+            drawable.toBitmap(
+                width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1080,
+                height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1920
+            )
+        }.getOrNull() ?: return false
+
+        return try {
+            writeBitmapToMediaStore(label, bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    return try {
+        val homeId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+        } else -1
+        val lockId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
+        } else -1
+        val hasDistinctLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            lockId > 0 && lockId != homeId
+
+        if (saveScreen(WallpaperManager.FLAG_SYSTEM, if (hasDistinctLock) "Home" else "Current")) {
+            savedLabels.add(if (hasDistinctLock) "Home" else "current")
+        }
+        if (hasDistinctLock && saveScreen(WallpaperManager.FLAG_LOCK, "Lock")) {
+            savedLabels.add("Lock")
+        }
+
+        when {
+            savedLabels.size == 2 -> SaveWallpapersResult(2, "Saved Home & Lock wallpapers to Pictures/Wallwidgy")
+            savedLabels.size == 1 && hasDistinctLock -> SaveWallpapersResult(1, "Saved ${savedLabels.first()} wallpaper to Pictures/Wallwidgy")
+            savedLabels.size == 1 -> SaveWallpapersResult(1, "Saved current wallpaper to Pictures/Wallwidgy")
+            else -> SaveWallpapersResult(
+                0,
+                "Couldn't read active wallpapers. Grant file access and try again.",
+                needsPermission = !hasWallpaperReadPermission(appContext)
+            )
+        }
+    } catch (e: SecurityException) {
+        SaveWallpapersResult(
+            0,
+            "Allow file access to save active wallpapers",
+            needsPermission = true
+        )
+    } catch (e: Exception) {
+        SaveWallpapersResult(0, "Save failed: ${e.message ?: "unknown error"}")
+    }
+}
+
+private fun insertBytesToGallery(
+    context: Context,
+    fileName: String,
+    mimeType: String,
+    bytes: ByteArray
+): Boolean {
+    val resolver = context.contentResolver
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    } else {
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    }
+    val details = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+        put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Wallwidgy")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+    }
+    val uri = resolver.insert(collection, details) ?: return false
+    return try {
+        resolver.openOutputStream(uri)?.use { out ->
+            out.write(bytes)
+        } ?: run {
+            resolver.delete(uri, null, null)
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            details.clear()
+            details.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, details, null, null)
+        }
+        true
+    } catch (_: Exception) {
+        runCatching { resolver.delete(uri, null, null) }
+        false
+    }
+}
+
 @Composable
 private fun TargetScreensCard(
     homeWallpaper: ImageBitmap?,
@@ -764,6 +987,8 @@ private fun TargetScreensCard(
     lockSelected: Boolean,
     separateScreens: Boolean,
     isLoading: Boolean,
+    isSavingCurrent: Boolean,
+    onSaveCurrent: () -> Unit,
     onRefreshPreviews: () -> Unit,
     onToggleHome: () -> Unit,
     onToggleLock: () -> Unit,
@@ -845,6 +1070,36 @@ private fun TargetScreensCard(
                         onCheckedChange = onToggleSeparateScreens
                     )
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            WallHairlineDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Backup current",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary
+                    )
+                    Text(
+                        text = "Save active home & lock wallpapers to gallery",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                }
+                WallSecondaryPillButton(
+                    text = if (isSavingCurrent) "Saving..." else "Save",
+                    icon = if (isSavingCurrent) null else Icons.Outlined.Download,
+                    enabled = !isSavingCurrent,
+                    onClick = onSaveCurrent
+                )
             }
         }
     }
