@@ -317,7 +317,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            val heroFadeThresholdPx = with(density) { 180.dp.roundToPx() }
+                            val heroFadeThresholdPx = with(density) { 100.dp.roundToPx() }
                             val backToTopThresholdIndex = (columns * 2).coerceAtLeast(2)
                             LaunchedEffect(gridState, showHero, heroFadeThresholdPx, backToTopThresholdIndex) {
                                 snapshotFlow {
@@ -368,7 +368,10 @@ fun HomeScreen(
                                 val showBackToTop by canBackScrollToTopState
                                 WallBackToTopButton(
                                     visible = showBackToTop,
-                                    paddingValues = PaddingValues(bottom = overlayBottomOffset),
+                                    paddingValues = PaddingValues(
+                                        end = layout.horizontalPadding,
+                                        bottom = overlayBottomOffset
+                                    ),
                                     onClick = { scope.launch { gridState.smoothScrollToTop() } }
                                 )
                             }
@@ -440,16 +443,14 @@ private fun HomeTopNavigationOverlay(
 ) {
     val tokens = WallTheme.tokens
     val haptic = LocalHapticFeedback.current
-    val isOverHero by remember(showHero) {
-        derivedStateOf { showHero && isGridScrolledOverHeroState.value }
-    }
+    val isOverHero = showHero && isGridScrolledOverHeroState.value
 
     // Animates in Draw phase only (zero recomposition during fade transition)
     val solidBackdropAnim = remember { Animatable(if (isOverHero) 0f else 1f) }
     LaunchedEffect(isOverHero) {
         solidBackdropAnim.animateTo(
             targetValue = if (isOverHero) 0f else 1f,
-            animationSpec = tween(durationMillis = 260, easing = WallMotion.MoveEase)
+            animationSpec = tween(durationMillis = 200, easing = WallMotion.MoveEase)
         )
     }
 
@@ -459,19 +460,18 @@ private fun HomeTopNavigationOverlay(
             .onSizeChanged { onHeightChanged(it.height) }
             .drawWithCache {
                 val heroGradient = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0x75000000),
-                        Color.Transparent
-                    ),
+                    0.0f to Color(0x88000000),
+                    0.72f to Color(0x40000000),
+                    1.0f to Color.Transparent,
                     startY = 0f,
                     endY = size.height
                 )
-                val featherHeight = 10.dp.toPx().coerceAtMost(size.height * 0.25f)
+                val featherHeight = 24.dp.toPx().coerceAtMost(size.height * 0.3f)
                 val solidEndFraction = ((size.height - featherHeight) / size.height.coerceAtLeast(1f))
-                    .coerceIn(0.6f, 0.98f)
+                    .coerceIn(0.65f, 0.95f)
                 val scrolledBackdrop = Brush.verticalGradient(
-                    0.0f to tokens.bg.copy(alpha = 0.96f),
-                    solidEndFraction to tokens.bg.copy(alpha = 0.94f),
+                    0.0f to tokens.bg,
+                    solidEndFraction to tokens.bg.copy(alpha = 0.96f),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = size.height
@@ -487,6 +487,7 @@ private fun HomeTopNavigationOverlay(
                 }
             }
             .statusBarsPadding()
+            .padding(bottom = 12.dp)
     ) {
         Row(
             modifier = Modifier

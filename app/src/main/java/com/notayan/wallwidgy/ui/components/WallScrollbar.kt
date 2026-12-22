@@ -13,6 +13,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -387,17 +388,17 @@ fun BoxScope.WallBackToTopButton(
     visible: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    paddingValues: PaddingValues = PaddingValues(bottom = 16.dp)
+    paddingValues: PaddingValues = PaddingValues(end = 16.dp, bottom = 16.dp)
 ) {
     val tokens = WallTheme.tokens
     val haptic = LocalHapticFeedback.current
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180, easing = WallEase)) + scaleIn(tween(200, easing = WallEase), initialScale = 0.86f),
-        exit = fadeOut(tween(150, easing = WallEase)) + scaleOut(tween(160, easing = WallEase), targetScale = 0.86f),
+        enter = fadeIn(tween(180, easing = WallEase)) + scaleIn(WallMotion.PopSpring, initialScale = 0.78f),
+        exit = fadeOut(tween(140, easing = WallMotion.ExitEase)) + scaleOut(tween(150, easing = WallMotion.ExitEase), targetScale = 0.78f),
         modifier = modifier
-            .align(Alignment.BottomCenter)
+            .align(Alignment.BottomEnd)
             .padding(paddingValues)
     ) {
         Surface(
@@ -405,26 +406,18 @@ fun BoxScope.WallBackToTopButton(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
-            shape = ScrollbarPillShape,
-            color = tokens.card.copy(alpha = 0.96f),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = tokens.card.copy(alpha = 0.92f),
             border = BorderStroke(1.dp, tokens.borderStrong),
-            shadowElevation = 0.dp
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(42.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowUp,
                     contentDescription = "Back to top",
-                    tint = tokens.accent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Back to top",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = tokens.textPrimary
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

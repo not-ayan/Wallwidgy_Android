@@ -284,7 +284,10 @@ fun FavoritesScreen(
                 )
                 WallBackToTopButton(
                     visible = showBackToTop,
-                    paddingValues = PaddingValues(bottom = overlayBottomOffset),
+                    paddingValues = PaddingValues(
+                        end = layout.horizontalPadding,
+                        bottom = overlayBottomOffset
+                    ),
                     onClick = { scope.launch { gridState.smoothScrollToTop() } }
                 )
             }
