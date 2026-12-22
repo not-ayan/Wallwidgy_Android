@@ -137,9 +137,11 @@ fun WallpaperEditor(
         cropBounds.right < 0.999f ||
         cropBounds.bottom < 0.999f
 
+    val sharpImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+
     val basePreviewBitmap by produceState<Bitmap?>(initialValue = null, key1 = bitmap, key2 = layout.widthDp, key3 = layout.heightDp) {
         value = withContext(Dispatchers.Default) {
-            val maxSide = if (layout.isWide) 820 else 640
+            val maxSide = if (layout.isWide) 1280 else 1080
             val w = bitmap.width
             val h = bitmap.height
             if (w <= maxSide && h <= maxSide) {
@@ -157,19 +159,40 @@ fun WallpaperEditor(
     }
 
     val previewImageBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
+        initialValue = sharpImageBitmap,
         key1 = basePreviewBitmap,
-        key2 = effectConfig
+        key2 = effectConfig,
+        key3 = sharpImageBitmap
     ) {
-        val base = basePreviewBitmap ?: return@produceState
         if (effectConfig.effect == WallpaperEffect.None) {
-            value = base.asImageBitmap()
+            value = sharpImageBitmap
             return@produceState
         }
+        val base = basePreviewBitmap ?: return@produceState
         // Light debounce while scrubbing sliders so rendering stays silky smooth
         delay(24)
         value = withContext(Dispatchers.Default) {
             applyWallpaperEffect(base, effectConfig).asImageBitmap()
+        }
+    }
+
+    // Fullscreen preview renders the active effect at full native editor bitmap resolution
+    val fullScreenEffectBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = isFullScreen,
+        key2 = bitmap,
+        key3 = effectConfig
+    ) {
+        if (!isFullScreen) {
+            value = null
+            return@produceState
+        }
+        if (effectConfig.effect == WallpaperEffect.None) {
+            value = sharpImageBitmap
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            applyWallpaperEffect(bitmap, effectConfig).asImageBitmap()
         }
     }
 
@@ -268,7 +291,11 @@ fun WallpaperEditor(
                     )
                 )
             }
-            val fullPreviewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap
+            val fullPreviewBitmap = if (isComparingOriginal) {
+                sharpImageBitmap
+            } else {
+                fullScreenEffectBitmap ?: previewImageBitmap ?: sharpImageBitmap
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -335,7 +362,7 @@ fun WallpaperEditor(
                     EditorPreviewCanvas(
                         sourceWidth = bitmap.width,
                         sourceHeight = bitmap.height,
-                        previewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap,
+                        previewBitmap = if (isComparingOriginal) sharpImageBitmap else previewImageBitmap,
                         brightness = if (isComparingOriginal) 0f else brightness,
                         contrast = if (isComparingOriginal) 1f else contrast,
                         saturation = if (isComparingOriginal) 1f else saturation,
@@ -403,7 +430,7 @@ fun WallpaperEditor(
                 EditorPreviewCanvas(
                     sourceWidth = bitmap.width,
                     sourceHeight = bitmap.height,
-                    previewBitmap = if (isComparingOriginal) basePreviewBitmap?.asImageBitmap() else previewImageBitmap,
+                    previewBitmap = if (isComparingOriginal) sharpImageBitmap else previewImageBitmap,
                     brightness = if (isComparingOriginal) 0f else brightness,
                     contrast = if (isComparingOriginal) 1f else contrast,
                     saturation = if (isComparingOriginal) 1f else saturation,
