@@ -535,7 +535,8 @@ private fun EditorControlsPanel(
                                 onEffectChange(
                                     WallpaperEffectConfig(
                                         effect = effect,
-                                        intensity = effect.defaultIntensity
+                                        intensity = effect.defaultIntensity,
+                                        scale = effect.defaultScale
                                     )
                                 )
                             },
@@ -584,6 +585,42 @@ private fun EditorControlsPanel(
                                 inactiveTrackColor = tokens.border
                             )
                         )
+
+                        if (effectConfig.effect.supportsScale) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when (effectConfig.effect) {
+                                        WallpaperEffect.Waves -> "Wave density"
+                                        WallpaperEffect.Pixelate -> "Tile density"
+                                        WallpaperEffect.Hexagons -> "Hex density"
+                                        WallpaperEffect.Grid -> "Grid density"
+                                        WallpaperEffect.DotGrid -> "Dot density"
+                                        else -> "Scale"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary
+                                )
+                                Text(
+                                    text = "${(effectConfig.scale * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.tabular,
+                                    color = tokens.textPrimary
+                                )
+                            }
+                            Slider(
+                                value = effectConfig.scale,
+                                onValueChange = { onEffectChange(effectConfig.copy(scale = it)) },
+                                valueRange = 0f..1f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = tokens.border
+                                )
+                            )
+                        }
                     }
                 }
             }
