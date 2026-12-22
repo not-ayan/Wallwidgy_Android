@@ -1,8 +1,13 @@
 package com.notayan.wallwidgy.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,11 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -88,33 +95,59 @@ private fun CategoryPill(
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
-    val bgColor = when {
+    val targetBg = when {
         overHero && selected -> HeroPillSelectedBg
         overHero -> HeroPillBg
         selected -> tokens.accent
         else -> tokens.card
     }
-    val borderColor = when {
+    val targetBorder = when {
         overHero && selected -> HeroPillSelectedBg
         overHero -> HeroPillBorder
         selected -> tokens.accent
         else -> tokens.border
     }
-    val textColor = when {
+    val targetText = when {
         overHero && selected -> HeroPillSelectedFg
         overHero -> Color.White
         selected -> tokens.onAccent
         else -> tokens.textSecondary
     }
+    val bgColor by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = WallMotion.ColorSpring,
+        label = "cat_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetBorder,
+        animationSpec = WallMotion.ColorSpring,
+        label = "cat_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = targetText,
+        animationSpec = WallMotion.ColorSpring,
+        label = "cat_text"
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "cat_press"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .defaultMinSize(minHeight = 34.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(PillShape)
             .background(bgColor)
             .border(1.dp, borderColor, PillShape)
             .clickable(
-                interactionSource = null,
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )

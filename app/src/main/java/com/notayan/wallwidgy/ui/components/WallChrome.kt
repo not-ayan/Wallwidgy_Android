@@ -1,8 +1,11 @@
 package com.notayan.wallwidgy.ui.components
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -27,12 +30,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -53,7 +61,42 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notayan.wallwidgy.ui.theme.WallTheme
 
-val WallEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+val WallEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+object WallMotion {
+    val EnterEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+    val ExitEase = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+    val MoveEase = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+
+    val PressSpring = spring<Float>(
+        dampingRatio = 0.64f,
+        stiffness = 580f
+    )
+    val PopSpring = spring<Float>(
+        dampingRatio = 0.52f,
+        stiffness = 460f
+    )
+    val NavSpring = spring<Float>(
+        dampingRatio = 0.78f,
+        stiffness = 380f
+    )
+    val ScaleSpring = spring<Float>(
+        dampingRatio = 0.80f,
+        stiffness = 360f
+    )
+    val SheetSpring = spring<IntOffset>(
+        dampingRatio = 0.84f,
+        stiffness = 360f
+    )
+    val SpatialSpring = spring<IntOffset>(
+        dampingRatio = 0.86f,
+        stiffness = 340f
+    )
+    val ColorSpring = spring<Color>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 420f
+    )
+}
 
 object WallRadius {
     val card = 16.dp
@@ -250,8 +293,8 @@ fun WallCircleIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = tween(durationMillis = 160, easing = WallEase),
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = WallMotion.PressSpring,
         label = "circle_press"
     )
     Surface(
@@ -295,8 +338,8 @@ fun WallPrimaryPillButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = tween(durationMillis = 160, easing = WallEase),
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = WallMotion.PressSpring,
         label = "primary_press"
     )
 
@@ -343,6 +386,13 @@ fun WallSecondaryPillButton(
     enabled: Boolean = true
 ) {
     val tokens = WallTheme.tokens
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "secondary_press"
+    )
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -352,8 +402,14 @@ fun WallSecondaryPillButton(
             contentColor = tokens.textPrimary
         ),
         border = BorderStroke(1.dp, tokens.border),
+        interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        modifier = modifier.defaultMinSize(minHeight = 46.dp)
+        modifier = modifier
+            .defaultMinSize(minHeight = 46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -427,4 +483,41 @@ fun WallEmptyState(
             }
         }
     }
+}
+
+@Composable
+fun WallSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val tokens = WallTheme.tokens
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = {
+            Icon(
+                imageVector = if (checked) Icons.Filled.Check else Icons.Filled.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize)
+            )
+        },
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = tokens.onAccent,
+            checkedTrackColor = tokens.accent,
+            checkedIconColor = tokens.accent,
+            uncheckedThumbColor = tokens.textSecondary,
+            uncheckedTrackColor = tokens.control,
+            uncheckedBorderColor = tokens.borderStrong,
+            disabledCheckedThumbColor = tokens.onAccent.copy(alpha = 0.6f),
+            disabledCheckedTrackColor = tokens.accent.copy(alpha = 0.45f),
+            disabledCheckedIconColor = tokens.accent.copy(alpha = 0.6f),
+            disabledUncheckedThumbColor = tokens.textSecondary.copy(alpha = 0.5f),
+            disabledUncheckedTrackColor = tokens.control.copy(alpha = 0.6f),
+            disabledUncheckedBorderColor = tokens.border
+        )
+    )
 }

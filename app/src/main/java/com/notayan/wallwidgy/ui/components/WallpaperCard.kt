@@ -1,7 +1,14 @@
 package com.notayan.wallwidgy.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,9 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +39,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.theme.WallTheme
 
 private val CardShape = RoundedCornerShape(WallRadius.card)
@@ -66,18 +72,36 @@ fun WallpaperCard(
     val imageRequest = remember(cacheUrl, isDesktop, retryAttempt) {
         ImageRequest.Builder(context)
             .data(cacheUrl)
-            .size(if (isDesktop) 480 else 280, if (isDesktop) 300 else 500)
+            .size(if (isDesktop) 540 else 340, if (isDesktop) 340 else 600)
             .precision(Precision.INEXACT)
-            .allowHardware(false)
             .allowRgb565(true)
             .apply {
                 if (retryAttempt > 0) {
                     setParameter("retry", retryAttempt)
                 }
             }
-            .crossfade(false)
+            .crossfade(180)
             .build()
     }
+
+    val cardInteraction = remember { MutableInteractionSource() }
+    val isCardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isCardPressed) 0.96f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "card_press_scale"
+    )
+
+    val favScale by animateFloatAsState(
+        targetValue = if (isFavorite) 1.16f else 1f,
+        animationSpec = WallMotion.PopSpring,
+        label = "fav_icon_scale"
+    )
+    val favTint by animateColorAsState(
+        targetValue = if (isFavorite) tokens.accent else Color.White,
+        animationSpec = WallMotion.ColorSpring,
+        label = "fav_icon_tint"
+    )
 
     val handleCardClick = remember(wallpaper, onClick) { { onClick(wallpaper) } }
     val handleFavClick = remember(wallpaper, onFavoriteClick, haptic) {
@@ -91,10 +115,14 @@ fun WallpaperCard(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(CardShape)
             .background(tokens.card)
             .clickable(
-                interactionSource = null,
+                interactionSource = cardInteraction,
                 indication = null,
                 onClick = handleCardClick
             )
@@ -132,10 +160,15 @@ fun WallpaperCard(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                imageVector = if (isFavorite) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                 contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
-                tint = if (isFavorite) tokens.accent else Color.White,
-                modifier = Modifier.size(16.dp)
+                tint = favTint,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer {
+                        scaleX = favScale
+                        scaleY = favScale
+                    }
             )
         }
     }

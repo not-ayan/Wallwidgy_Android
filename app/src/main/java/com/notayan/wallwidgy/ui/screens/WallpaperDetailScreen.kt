@@ -12,9 +12,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -133,18 +140,18 @@ import com.notayan.wallwidgy.data.mainUrl
 import com.notayan.wallwidgy.ui.components.VerticalScrollStateScrollbar
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
+import com.notayan.wallwidgy.ui.components.WallMotion
 import com.notayan.wallwidgy.ui.components.WallHairlineDivider
 import com.notayan.wallwidgy.ui.components.WallPrimaryPillButton
 import com.notayan.wallwidgy.ui.components.WallRadius
 import com.notayan.wallwidgy.ui.components.WallSectionHeading
 import com.notayan.wallwidgy.ui.components.WallpaperEditor
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
-import com.notayan.wallwidgy.ui.icons.Download
+import com.notayan.wallwidgy.ui.icons.ContentCopy
 import com.notayan.wallwidgy.ui.icons.HighQuality
 import com.notayan.wallwidgy.ui.icons.OpenInNew
 import com.notayan.wallwidgy.ui.icons.SaveAlt
-import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
-import com.notayan.wallwidgy.ui.icons.Wallpaper
+import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.UiState
@@ -160,6 +167,7 @@ import kotlin.math.roundToInt
 fun WallpaperDetailScreen(
     wallpaper: Wallpaper,
     viewModel: WallpaperViewModel,
+    fromFavorites: Boolean = false,
     onBack: () -> Unit,
     onNavigateToWallpaper: (Wallpaper) -> Unit
 ) {
@@ -173,15 +181,24 @@ fun WallpaperDetailScreen(
     val favorites by viewModel.favorites.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val feedState by viewModel.feedState.collectAsState()
+    val vmAllWallpapers by viewModel.allWallpapers.collectAsState()
     val autoHdLoadEnabled by viewModel.autoHdLoadEnabled.collectAsState()
-    val allWallpapers = remember(uiState) {
-        (uiState as? UiState.Success)?.wallpapers ?: emptyList()
+    val allWallpapers = remember(vmAllWallpapers, uiState) {
+        vmAllWallpapers.ifEmpty { (uiState as? UiState.Success)?.wallpapers ?: emptyList() }
     }
-    val wallpapers = remember(feedState.wallpapers, allWallpapers, wallpaper.fileName) {
-        if (feedState.wallpapers.any { it.fileName == wallpaper.fileName }) {
-            feedState.wallpapers
+    // Snapshot the Favorites list on open so un-favoriting while viewing doesn't abruptly shift currentIndex
+    val favoritesSnapshot = remember(wallpaper.fileName, fromFavorites, allWallpapers.size) {
+        if (fromFavorites) {
+            allWallpapers.filter { favorites.contains(it.fileName) }.ifEmpty { listOf(wallpaper) }
         } else {
-            allWallpapers
+            emptyList()
+        }
+    }
+    val wallpapers = remember(fromFavorites, favoritesSnapshot, feedState.wallpapers, allWallpapers, wallpaper.fileName) {
+        when {
+            fromFavorites -> favoritesSnapshot
+            feedState.wallpapers.any { it.fileName == wallpaper.fileName } -> feedState.wallpapers
+            else -> allWallpapers
         }
     }
 
@@ -235,20 +252,46 @@ fun WallpaperDetailScreen(
         offset = if (scale > 1.05f) offset + offsetChange else Offset.Zero
     }
 
-    BackHandler(enabled = showSetWallpaperDialog || isEditing || isZoomed || isFullScreen || isSheetExpanded) {
-        when {
-            showSetWallpaperDialog -> showSetWallpaperDialog = false
-            isEditing -> {
-                isEditing = false
-                baseBitmap = null
-                editedBitmapToApply = null
+    val predictiveBackProgress = remember { Animatable(0f) }
+    var predictiveBackSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val sheetBackProgress = remember { Animatable(0f) }
+
+    PredictiveBackHandler(enabled = true) { progressFlow ->
+        val hasBlockingOverlay = showSetWallpaperDialog || isEditing || isZoomed || isFullScreen
+        val sheetOnly = !hasBlockingOverlay && isSheetExpanded
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveBackSwipeEdge = backEvent.swipeEdge
+                when {
+                    hasBlockingOverlay -> Unit
+                    sheetOnly -> sheetBackProgress.snapTo(backEvent.progress)
+                    else -> predictiveBackProgress.snapTo(backEvent.progress)
+                }
             }
-            isZoomed -> {
-                scale = 1f
-                offset = Offset.Zero
+            when {
+                showSetWallpaperDialog -> showSetWallpaperDialog = false
+                isEditing -> {
+                    isEditing = false
+                    baseBitmap = null
+                    editedBitmapToApply = null
+                }
+                isZoomed -> {
+                    scale = 1f
+                    offset = Offset.Zero
+                }
+                isFullScreen -> isFullScreen = false
+                isSheetExpanded -> {
+                    isSheetExpanded = false
+                    sheetBackProgress.snapTo(0f)
+                }
+                else -> onBack()
             }
-            isFullScreen -> isFullScreen = false
-            isSheetExpanded -> isSheetExpanded = false
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            if (sheetOnly) {
+                sheetBackProgress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f))
+            } else {
+                predictiveBackProgress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f))
+            }
         }
     }
 
@@ -413,6 +456,20 @@ fun WallpaperDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = predictiveBackProgress.value.coerceIn(0f, 1f)
+                if (p > 0f) {
+                    val s = 1f - 0.11f * p
+                    scaleX = s
+                    scaleY = s
+                    val dir = if (predictiveBackSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    translationX = dir * 24.dp.toPx() * p
+                }
+            }
+            .let { mod ->
+                val p = predictiveBackProgress.value
+                if (p > 0f) mod.clip(RoundedCornerShape((28f * p).dp)) else mod
+            }
             .background(tokens.bg)
     ) {
         if (layout.isWide && !isFullScreen) {
@@ -470,7 +527,7 @@ fun WallpaperDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FloatingDetailIconButton(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            icon = WallIcons.ArrowBack,
                             contentDescription = "Back",
                             onClick = onBack
                         )
@@ -621,8 +678,8 @@ fun WallpaperDetailScreen(
             // Floating Top Controls (fade smoothly away in fullscreen or when sheet covers viewport)
             AnimatedVisibility(
                 visible = !isFullScreen && !isSheetExpanded,
-                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(200, easing = WallEase)) { -it / 3 },
-                exit = fadeOut(tween(140, easing = WallEase)) + slideOutVertically(tween(160, easing = WallEase)) { -it / 3 },
+                enter = fadeIn(tween(200, easing = WallEase)) + slideInVertically(WallMotion.SheetSpring) { -it / 2 },
+                exit = fadeOut(tween(130, easing = WallMotion.ExitEase)) + slideOutVertically(tween(160, easing = WallMotion.ExitEase)) { -it / 2 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
@@ -635,7 +692,7 @@ fun WallpaperDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FloatingDetailIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = WallIcons.ArrowBack,
                         contentDescription = "Back",
                         onClick = onBack
                     )
@@ -650,7 +707,7 @@ fun WallpaperDetailScreen(
                     )
 
                     FloatingDetailIconButton(
-                        icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                        icon = if (isFavorite) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                         contentDescription = "Favorite",
                         tint = if (isFavorite) displayAccentColor else Color.White,
                         onClick = {
@@ -664,8 +721,8 @@ fun WallpaperDetailScreen(
             // Floating Zoom Reset Pill when zoomed in
             AnimatedVisibility(
                 visible = isZoomed,
-                enter = fadeIn(tween(150, easing = WallEase)) + scaleIn(tween(180, easing = WallEase), initialScale = 0.9f),
-                exit = fadeOut(tween(140, easing = WallEase)) + scaleOut(tween(150, easing = WallEase), targetScale = 0.9f),
+                enter = fadeIn(tween(160, easing = WallEase)) + scaleIn(WallMotion.PopSpring, initialScale = 0.86f),
+                exit = fadeOut(tween(120, easing = WallMotion.ExitEase)) + scaleOut(tween(140, easing = WallMotion.ExitEase), targetScale = 0.9f),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -692,8 +749,8 @@ fun WallpaperDetailScreen(
             // Dimmed backdrop scrim when expanded menu is open
             AnimatedVisibility(
                 visible = !isFullScreen && isSheetExpanded,
-                enter = fadeIn(tween(200, easing = WallEase)),
-                exit = fadeOut(tween(160, easing = WallEase)),
+                enter = fadeIn(tween(220, easing = WallMotion.MoveEase)),
+                exit = fadeOut(tween(160, easing = WallMotion.ExitEase)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
@@ -711,8 +768,8 @@ fun WallpaperDetailScreen(
             // Compact Floating Bottom Dock
             AnimatedVisibility(
                 visible = !isFullScreen && !isSheetExpanded,
-                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(200, easing = WallEase)) { it / 3 },
-                exit = fadeOut(tween(120, easing = WallEase)) + slideOutVertically(tween(150, easing = WallEase)) { it / 3 },
+                enter = fadeIn(tween(200, easing = WallEase)) + slideInVertically(WallMotion.SheetSpring) { it / 2 },
+                exit = fadeOut(tween(120, easing = WallMotion.ExitEase)) + slideOutVertically(tween(150, easing = WallMotion.ExitEase)) { it / 3 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -754,7 +811,7 @@ fun WallpaperDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
@@ -762,10 +819,10 @@ fun WallpaperDetailScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(30.dp)
-                                    .height(3.5.dp)
+                                    .width(34.dp)
+                                    .height(4.dp)
                                     .clip(RoundedCornerShape(WallRadius.pill))
-                                    .background(tokens.borderStrong)
+                                    .background(tokens.textSecondary.copy(alpha = 0.28f))
                             )
                         }
 
@@ -778,7 +835,7 @@ fun WallpaperDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(end = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
                                     text = getCleanTitle(currentWallpaper),
@@ -790,13 +847,16 @@ fun WallpaperDetailScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val metaLine = remember(currentWallpaper) {
+                                val metaLine = remember(currentWallpaper, formattedResolution) {
                                     buildList {
                                         val author = currentWallpaper.data?.author
                                         if (!author.isNullOrBlank()) add(author)
                                         val cat = currentWallpaper.category.removePrefix("#").trim()
                                         if (cat.isNotEmpty()) {
                                             add(cat.replaceFirstChar { it.titlecase(Locale.getDefault()) })
+                                        }
+                                        if (formattedResolution.isNotBlank()) {
+                                            add(formattedResolution)
                                         }
                                     }.joinToString(" · ")
                                 }
@@ -814,28 +874,32 @@ fun WallpaperDetailScreen(
                             Surface(
                                 onClick = { isSheetExpanded = true },
                                 shape = RoundedCornerShape(WallRadius.pill),
-                                color = tokens.control,
-                                border = BorderStroke(1.dp, tokens.border)
+                                color = displayAccentColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.34f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "Info",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = tokens.textPrimary
+                                        text = "Details",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = displayAccentColor
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.KeyboardArrowUp,
                                         contentDescription = "Details",
-                                        tint = tokens.textSecondary,
+                                        tint = displayAccentColor,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                         }
+
+                        WallHairlineDivider()
 
                         DetailActionBar(
                             isFavorite = isFavorite,
@@ -858,8 +922,8 @@ fun WallpaperDetailScreen(
             // Expanded Editorial Details Sheet
             AnimatedVisibility(
                 visible = !isFullScreen && isSheetExpanded,
-                enter = fadeIn(tween(180, easing = WallEase)) + slideInVertically(tween(240, easing = WallEase)) { it },
-                exit = fadeOut(tween(150, easing = WallEase)) + slideOutVertically(tween(190, easing = WallEase)) { it },
+                enter = fadeIn(tween(200, easing = WallEase)) + slideInVertically(WallMotion.SheetSpring) { it },
+                exit = fadeOut(tween(140, easing = WallMotion.ExitEase)) + slideOutVertically(tween(190, easing = WallMotion.ExitEase)) { it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -868,6 +932,16 @@ fun WallpaperDetailScreen(
                     .height(expandedDockHeight)
                     .padding(horizontal = 14.dp)
                     .padding(bottom = 12.dp)
+                    .graphicsLayer {
+                        val sp = sheetBackProgress.value.coerceIn(0f, 1f)
+                        if (sp > 0f) {
+                            val s = 1f - 0.05f * sp
+                            scaleX = s
+                            scaleY = s
+                            translationY = 48.dp.toPx() * sp
+                            alpha = 1f - 0.25f * sp
+                        }
+                    }
             ) {
                 val sheetScrollState = rememberScrollState()
                 val dismissOnPullNestedConnection = remember(sheetScrollState) {
@@ -1069,18 +1143,21 @@ fun WallpaperDetailScreen(
                         WallpaperOptionCard(
                             title = "Home screen",
                             subtext = "Set as launcher background",
-                            icon = Icons.Outlined.Home
+                            icon = WallIcons.HomeOutlined
                         ) {
                             showSetWallpaperDialog = false
                             val edited = editedBitmapToApply
                             if (edited != null) {
                                 applyEditedWallpaper(context, scope, edited, WallpaperManager.FLAG_SYSTEM) {
+                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_SYSTEM)
                                     editedBitmapToApply = null
                                     isEditing = false
                                     baseBitmap = null
                                 }
                             } else {
-                                applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_SYSTEM)
+                                applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_SYSTEM) {
+                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_SYSTEM)
+                                }
                             }
                         }
 
@@ -1093,19 +1170,22 @@ fun WallpaperDetailScreen(
                             val edited = editedBitmapToApply
                             if (edited != null) {
                                 applyEditedWallpaper(context, scope, edited, WallpaperManager.FLAG_LOCK) {
+                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_LOCK)
                                     editedBitmapToApply = null
                                     isEditing = false
                                     baseBitmap = null
                                 }
                             } else {
-                                applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_LOCK)
+                                applyWallpaper(context, scope, currentWallpaper, WallpaperManager.FLAG_LOCK) {
+                                    viewModel.recordAppliedWallpaper(currentWallpaper.fileName, WallpaperManager.FLAG_LOCK)
+                                }
                             }
                         }
 
                         WallpaperOptionCard(
                             title = "Both screens",
                             subtext = "Apply to home and lock screens",
-                            icon = Icons.Outlined.StayCurrentPortrait
+                            icon = WallIcons.Phone
                         ) {
                             showSetWallpaperDialog = false
                             val edited = editedBitmapToApply
@@ -1116,6 +1196,10 @@ fun WallpaperDetailScreen(
                                     edited,
                                     WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
                                 ) {
+                                    viewModel.recordAppliedWallpaper(
+                                        currentWallpaper.fileName,
+                                        WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                                    )
                                     editedBitmapToApply = null
                                     isEditing = false
                                     baseBitmap = null
@@ -1126,7 +1210,12 @@ fun WallpaperDetailScreen(
                                     scope,
                                     currentWallpaper,
                                     WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                                )
+                                ) {
+                                    viewModel.recordAppliedWallpaper(
+                                        currentWallpaper.fileName,
+                                        WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                                    )
+                                }
                             }
                         }
 
@@ -1424,7 +1513,7 @@ private fun WallpaperPreviewStage(
                                     }
                                     crossfade(220)
                                 } else {
-                                    crossfade(false)
+                                    crossfade(160)
                                 }
                             }
                             .build()
@@ -1454,8 +1543,8 @@ private fun WallpaperPreviewStage(
 
             AnimatedVisibility(
                 visible = showLikeAnimTrigger,
-                enter = scaleIn(tween(180, easing = WallEase)) + fadeIn(tween(140)),
-                exit = scaleOut(tween(220)) + fadeOut(tween(200))
+                enter = scaleIn(WallMotion.PopSpring, initialScale = 0.4f) + fadeIn(tween(120, easing = WallEase)),
+                exit = scaleOut(tween(200, easing = WallMotion.ExitEase), targetScale = 1.25f) + fadeOut(tween(180, easing = WallMotion.ExitEase))
             ) {
                 Icon(
                     imageVector = Icons.Default.Favorite,
@@ -1475,18 +1564,36 @@ private fun FloatingDetailIconButton(
     onClick: () -> Unit,
     tint: Color = Color.White
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "detail_icon_press"
+    )
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = WallMotion.ColorSpring,
+        label = "detail_icon_tint"
+    )
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = CircleShape,
         color = Color(0x75000000),
         border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
-        modifier = Modifier.size(40.dp)
+        modifier = Modifier
+            .size(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint,
+                tint = animatedTint,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1502,18 +1609,30 @@ private fun ResolutionPill(
     accentColor: Color,
     onToggleHd: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "res_pill_press"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isHdLoaded) accentColor.copy(alpha = 0.65f) else Color(0x2EFFFFFF),
+        animationSpec = WallMotion.ColorSpring,
+        label = "res_pill_border"
+    )
     Surface(
         onClick = onToggleHd,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(WallRadius.pill),
         color = Color(0x75000000),
-        border = BorderStroke(
-            1.dp,
-            when {
-                isHdLoaded -> accentColor.copy(alpha = 0.65f)
-                else -> Color(0x2EFFFFFF)
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .height(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        ),
-        modifier = Modifier.height(40.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -1578,23 +1697,23 @@ private fun DetailActionBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         WallCircleIconButton(
-            icon = Icons.Outlined.Edit,
+            icon = WallIcons.Edit,
             contentDescription = "Edit wallpaper",
             onClick = onEdit
         )
         WallCircleIconButton(
-            icon = Icons.Outlined.Share,
+            icon = WallIcons.Share,
             contentDescription = "Share wallpaper",
             onClick = onShare
         )
         WallCircleIconButton(
-            icon = Icons.Outlined.Download,
+            icon = WallIcons.Download,
             contentDescription = "Download wallpaper",
             onClick = onDownload
         )
         if (showFavoriteButton) {
             WallCircleIconButton(
-                icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                icon = if (isFavorite) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                 contentDescription = "Favorite",
                 iconTint = if (isFavorite) accentColor else tokens.textPrimary,
                 onClick = onFavorite
@@ -1603,7 +1722,7 @@ private fun DetailActionBar(
 
         WallPrimaryPillButton(
             text = primaryLabel,
-            icon = Icons.Outlined.Wallpaper,
+            icon = WallIcons.Wallpaper,
             onClick = onApply,
             modifier = Modifier.weight(1f)
         )
@@ -1687,8 +1806,8 @@ private fun WallpaperEditorialDetailsContent(
     if (!desc.isNullOrBlank()) {
         Text(
             text = desc,
-            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-            color = tokens.textSecondary
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+            color = tokens.textPrimary.copy(alpha = 0.85f)
         )
     }
 
@@ -1703,35 +1822,42 @@ private fun WallpaperEditorialDetailsContent(
     }
 
     WallHairlineDivider()
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         detailPairs.forEach { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pair.forEach { (label, value) ->
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    Surface(
+                        shape = RoundedCornerShape(WallRadius.control),
+                        color = tokens.control.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = label.uppercase(Locale.getDefault()),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                letterSpacing = 0.7.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = tokens.textSecondary
-                        )
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.bodyMedium.tabular.copy(
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = tokens.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = label.uppercase(Locale.getDefault()),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.7.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = tokens.textSecondary
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodyMedium.tabular.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (pair.size == 1) {
@@ -1742,48 +1868,51 @@ private fun WallpaperEditorialDetailsContent(
     }
 
     val colors = remember(currentWallpaper.data?.primaryColors) {
-        currentWallpaper.data?.primaryColors ?: emptyList()
+        currentWallpaper.data?.primaryColors?.take(6) ?: emptyList()
     }
     if (colors.isNotEmpty()) {
         WallHairlineDivider()
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WallSectionHeading(title = "Color palette", trailing = "Tap to copy")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, tokens.border, RoundedCornerShape(12.dp)),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 colors.forEach { hex ->
                     val swatchColor = remember(hex) { parseHexColor(hex, Color.Gray) }
                     val displayHex = remember(hex) { getDisplayHex(hex) }
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            copyToClipboard(context, "Hex code", "#$displayHex")
-                        },
-                        shape = RoundedCornerShape(WallRadius.pill),
-                        color = tokens.control,
-                        border = BorderStroke(1.dp, tokens.border)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                copyToClipboard(context, "Hex code", "#$displayHex")
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            modifier = Modifier.padding(start = 7.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(1.dp, tokens.borderStrong, CircleShape)
-                            )
-                            Text(
-                                text = "#$displayHex",
-                                style = MaterialTheme.typography.labelSmall.tabular.copy(
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = tokens.textPrimary
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .background(swatchColor)
+                        )
+                        Text(
+                            text = displayHex.take(6),
+                            style = MaterialTheme.typography.labelSmall.tabular.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tokens.control)
+                                .padding(vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -1922,27 +2051,39 @@ private fun SimilarWallpaperCard(
     val isDesktop = wallpaper.orientation.equals("Desktop", ignoreCase = true)
     val aspectRatio = remember(wallpaper.width, wallpaper.height, isDesktop) {
         if (wallpaper.width > 0 && wallpaper.height > 0) {
-            (wallpaper.width.toFloat() / wallpaper.height.toFloat()).coerceIn(0.48f, 1.9f)
+            (wallpaper.width.toFloat() / wallpaper.height.toFloat()).coerceIn(0.56f, 1.78f)
         } else {
-            if (isDesktop) 1.6f else 0.56f
+            if (isDesktop) 16f / 10f else 9f / 16f
         }
     }
+    val cardHeight = 152.dp
+    val cardWidth = (cardHeight * aspectRatio).coerceIn(88.dp, 224.dp)
     val imageRequest = remember(wallpaper.cacheUrl, isDesktop) {
         ImageRequest.Builder(context)
             .data(wallpaper.cacheUrl)
             .size(if (isDesktop) 480 else 280, if (isDesktop) 300 else 500)
             .precision(Precision.INEXACT)
-            .allowHardware(false)
             .allowRgb565(true)
-            .crossfade(false)
+            .crossfade(150)
             .build()
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "similar_press"
+    )
 
     Column(
         modifier = Modifier
-            .width(if (isDesktop) 164.dp else 108.dp)
+            .width(cardWidth)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clickable(
-                interactionSource = null,
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             ),
@@ -1951,7 +2092,7 @@ private fun SimilarWallpaperCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(aspectRatio)
+                .height(cardHeight)
                 .clip(RoundedCornerShape(14.dp))
                 .background(tokens.control)
                 .border(1.dp, tokens.border, RoundedCornerShape(14.dp))
@@ -2152,20 +2293,11 @@ private fun shareWallpaper(context: Context, wallpaper: Wallpaper) {
 
 private suspend fun loadBoundedOriginalBitmap(context: Context, url: String): Bitmap? {
     return withContext(Dispatchers.IO) {
-        val dm = context.resources.displayMetrics
-        val wm = WallpaperManager.getInstance(context)
-        val targetW = wm.desiredMinimumWidth
-            .takeIf { it > 0 }
-            ?.coerceIn(dm.widthPixels, dm.widthPixels * 2)
-            ?: (dm.widthPixels * 2)
-        val targetH = wm.desiredMinimumHeight
-            .takeIf { it > 0 }
-            ?.coerceIn(dm.heightPixels, dm.heightPixels * 2)
-            ?: dm.heightPixels
+        val (targetW, targetH) = com.notayan.wallwidgy.wallpaper.WallpaperSetter.resolveFixedDisplaySize(context)
         val req = ImageRequest.Builder(context)
             .data(url)
             .size(targetW, targetH)
-            .scale(Scale.FIT)
+            .scale(Scale.FILL)
             .precision(Precision.INEXACT)
             .allowHardware(false)
             .memoryCachePolicy(CachePolicy.DISABLED)
@@ -2179,13 +2311,14 @@ private fun applyWallpaper(
     context: Context,
     scope: kotlinx.coroutines.CoroutineScope,
     wallpaper: Wallpaper,
-    flags: Int
+    flags: Int,
+    onComplete: () -> Unit = {}
 ) {
     scope.launch {
         try {
             val bmp = loadBoundedOriginalBitmap(context, wallpaper.mainUrl)
             if (bmp != null) {
-                applyEditedWallpaper(context, scope, bmp, flags) {}
+                applyEditedWallpaper(context, scope, bmp, flags, onComplete)
             } else {
                 Toast.makeText(context, "Failed to load wallpaper image", Toast.LENGTH_SHORT).show()
             }
@@ -2299,9 +2432,11 @@ private fun applyEditedWallpaper(
     scope.launch {
         try {
             withContext(Dispatchers.IO) {
-                val wm = WallpaperManager.getInstance(context)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.setBitmap(bitmap, null, true, flags)
-                else wm.setBitmap(bitmap)
+                com.notayan.wallwidgy.wallpaper.WallpaperSetter.applyFixedWallpaper(
+                    context = context,
+                    bitmap = bitmap,
+                    flags = flags
+                )
             }
             Toast.makeText(context, "Wallpaper applied", Toast.LENGTH_SHORT).show()
             onComplete()

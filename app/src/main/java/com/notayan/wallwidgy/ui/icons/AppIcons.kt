@@ -3,6 +3,8 @@ package com.notayan.wallwidgy.ui.icons
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
@@ -22,6 +24,256 @@ private fun materialVector(
     pathData = addPathNodes(pathData),
     fill = SolidColor(Color.Black)
 ).build()
+
+private fun roundedStrokeVector(
+    name: String,
+    vararg strokes: String,
+    filled: Array<String> = emptyArray(),
+    strokeWidth: Float = 1.9f,
+    autoMirror: Boolean = false
+): ImageVector {
+    val builder = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+        autoMirror = autoMirror
+    )
+    strokes.forEach { path ->
+        builder.addPath(
+            pathData = addPathNodes(path),
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        )
+    }
+    filled.forEach { path ->
+        builder.addPath(
+            pathData = addPathNodes(path),
+            fill = SolidColor(Color.Black)
+        )
+    }
+    return builder.build()
+}
+
+private fun dotPath(cx: Float, cy: Float, r: Float): String =
+    "M${cx - r},$cy a$r,$r 0 1,0 ${r * 2},0 a$r,$r 0 1,0 -${r * 2},0"
+
+object WallIcons {
+    val HomeOutlined: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.HomeOutlined",
+            "M3.5,10.2 L12,3.2 L20.5,10.2 V19 C20.5,20.1 19.6,21 18.5,21 H5.5 C4.4,21 3.5,20.1 3.5,19 Z",
+            "M9.5,21 V15.2 C9.5,14.26 10.26,13.5 11.2,13.5 H12.8 C13.74,13.5 14.5,14.26 14.5,15.2 V21"
+        )
+    }
+
+    val HomeFilled: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.HomeFilled",
+            filled = arrayOf(
+                "M3.4,10.2 C3.15,10.42 3,10.74 3,11.08 V19.2 C3,20.19 3.81,21 4.8,21 H9.3 V15.1 C9.3,14.16 10.06,13.4 11,13.4 H13 C13.94,13.4 14.7,14.16 14.7,15.1 V21 H19.2 C20.19,21 21,20.19 21,19.2 V11.08 C21,10.74 20.85,10.42 20.6,10.2 L12.95,3.75 C12.4,3.28 11.6,3.28 11.05,3.75 Z"
+            )
+        )
+    }
+
+    val HeartOutlined: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.HeartOutlined",
+            "M12,20.2 C12,20.2 4,15 4,9.2 C4,6.4 6.2,4.2 8.9,4.2 C10.45,4.2 11.55,5.0 12,6.0 C12.45,5.0 13.55,4.2 15.1,4.2 C17.8,4.2 20,6.4 20,9.2 C20,15 12,20.2 12,20.2 Z"
+        )
+    }
+
+    val HeartFilled: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.HeartFilled",
+            filled = arrayOf(
+                "M12,20.5 C12,20.5 3.8,15.2 3.8,9.1 C3.8,6.25 6.05,4 8.85,4 C10.45,4 11.55,4.85 12,5.85 C12.45,4.85 13.55,4 15.15,4 C17.95,4 20.2,6.25 20.2,9.1 C20.2,15.2 12,20.5 12,20.5 Z"
+            )
+        )
+    }
+
+    val RotateOutlined: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.RotateOutlined",
+            "M20,11.5 A8,8 0 0,0 6.3,6.1 L4.5,7.9",
+            "M4.5,4.2 V7.9 H8.2",
+            "M4,12.5 A8,8 0 0,0 17.7,17.9 L19.5,16.1",
+            "M19.5,19.8 V16.1 H15.8"
+        )
+    }
+
+    val RotateFilled: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.RotateFilled",
+            "M20,11.5 A8,8 0 0,0 6.3,6.1 L4.5,7.9",
+            "M4.5,4.2 V7.9 H8.2",
+            "M4,12.5 A8,8 0 0,0 17.7,17.9 L19.5,16.1",
+            "M19.5,19.8 V16.1 H15.8",
+            strokeWidth = 2.35f
+        )
+    }
+
+    val SettingsOutlined: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.SettingsOutlined",
+            "M12,15 A3,3 0 1,0 12,9 A3,3 0 1,0 12,15 Z",
+            "M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 19.79,19.71 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 0,1 12.08,23 A2,2 0 0,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 0,1 4.29,19.79 A2,2 0 0,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 0,1 1,12.08 A2,2 0 0,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 0,1 4.21,4.29 A2,2 0 0,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 0,1 12,1 A2,2 0 0,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 0,1 19.71,4.21 A2,2 0 0,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 0,1 23,12 A2,2 0 0,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z",
+            strokeWidth = 1.75f
+        )
+    }
+
+    val SettingsFilled: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.SettingsFilled",
+            "M12,15 A3,3 0 1,0 12,9 A3,3 0 1,0 12,15 Z",
+            "M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 19.79,19.71 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 0,1 12.08,23 A2,2 0 0,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 0,1 4.29,19.79 A2,2 0 0,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 0,1 1,12.08 A2,2 0 0,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 0,1 4.21,4.29 A2,2 0 0,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 0,1 12,1 A2,2 0 0,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 0,1 19.71,4.21 A2,2 0 0,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 0,1 23,12 A2,2 0 0,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z",
+            strokeWidth = 2.2f
+        )
+    }
+
+    val Search: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Search",
+            dotPath(10.8f, 10.8f, 6.4f),
+            "M15.6,15.6 L20,20",
+            strokeWidth = 2.0f
+        )
+    }
+
+    val Dice: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Dice",
+            "M7.2,3.5 H16.8 C18.84,3.5 20.5,5.16 20.5,7.2 V16.8 C20.5,18.84 18.84,20.5 16.8,20.5 H7.2 C5.16,20.5 3.5,18.84 3.5,16.8 V7.2 C3.5,5.16 5.16,3.5 7.2,3.5 Z",
+            filled = arrayOf(
+                dotPath(8.5f, 8.5f, 1.15f),
+                dotPath(12f, 12f, 1.15f),
+                dotPath(15.5f, 15.5f, 1.15f)
+            ),
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Phone: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Phone",
+            "M8,3 H16 C17.1,3 18,3.9 18,5 V19 C18,20.1 17.1,21 16,21 H8 C6.9,21 6,20.1 6,19 V5 C6,3.9 6.9,3 8,3 Z",
+            "M10.5,18 H13.5",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Monitor: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Monitor",
+            "M4.5,4 H19.5 C20.6,4 21.5,4.9 21.5,6 V15 C21.5,16.1 20.6,17 19.5,17 H4.5 C3.4,17 2.5,16.1 2.5,15 V6 C2.5,4.9 3.4,4 4.5,4 Z",
+            "M8.5,20.5 H15.5",
+            "M12,17 V20.5",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Edit: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Edit",
+            "M15.8,4.2 C16.6,3.4 17.9,3.4 18.7,4.2 L19.8,5.3 C20.6,6.1 20.6,7.4 19.8,8.2 L8.7,19.3 L4.2,20.3 L5.2,15.8 Z",
+            "M13.8,6.2 L17.8,10.2",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Share: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Share",
+            dotPath(17.5f, 5.5f, 2.5f),
+            dotPath(6.5f, 12f, 2.5f),
+            dotPath(17.5f, 18.5f, 2.5f),
+            "M8.7,10.7 L15.3,6.8",
+            "M8.7,13.3 L15.3,17.2",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Download: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Download",
+            "M4,15 V17.5 C4,18.88 5.12,20 6.5,20 H17.5 C18.88,20 20,18.88 20,17.5 V15",
+            "M12,4 V15",
+            "M7.5,10.8 L12,15.3 L16.5,10.8",
+            strokeWidth = 1.9f
+        )
+    }
+
+    val Wallpaper: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Wallpaper",
+            "M6,3.5 H18 C19.38,3.5 20.5,4.62 20.5,6 V18 C20.5,19.38 19.38,20.5 18,20.5 H6 C4.62,20.5 3.5,19.38 3.5,18 V6 C3.5,4.62 4.62,3.5 6,3.5 Z",
+            "M4,16.5 L9.1,11.9 C9.85,11.2 11,11.24 11.7,11.98 L14.4,14.8 L16.6,12.7 C17.28,12.06 18.34,12.08 19,12.74 L20.5,14.2",
+            filled = arrayOf(dotPath(8.5f, 8.2f, 1.25f)),
+            strokeWidth = 1.85f
+        )
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.ArrowBack",
+            "M19,12 H5",
+            "M11.2,5.8 L5,12 L11.2,18.2",
+            strokeWidth = 2.0f,
+            autoMirror = true
+        )
+    }
+
+    val Users: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Users",
+            dotPath(9.2f, 8.2f, 3.2f),
+            "M3.5,19.2 C3.5,15.8 6.0,13.8 9.2,13.8 C12.4,13.8 14.9,15.8 14.9,19.2",
+            "M15.8,5.6 A2.7,2.7 0 0,1 15.8,10.8",
+            "M17.2,14.2 C19.3,14.7 20.6,16.5 20.6,19.2",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Upload: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Upload",
+            "M4,15 V17.5 C4,18.88 5.12,20 6.5,20 H17.5 C18.88,20 20,18.88 20,17.5 V15",
+            "M12,15 V4.5",
+            "M7.5,8.8 L12,4.3 L16.5,8.8",
+            strokeWidth = 1.9f
+        )
+    }
+
+    val Flag: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Flag",
+            "M5,21 V4.2",
+            "M5,4.8 H18.5 L15.6,9.5 L18.5,14.2 H5",
+            strokeWidth = 1.85f
+        )
+    }
+
+    val Check: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Check",
+            "M5,12.5 L9.8,17.3 L19,7.2",
+            strokeWidth = 2.0f
+        )
+    }
+
+    val Trash: ImageVector by lazy {
+        roundedStrokeVector(
+            "Wall.Trash",
+            "M4.5,6.8 H19.5",
+            "M9.2,6.8 V4.8 C9.2,4.1 9.8,3.5 10.5,3.5 H13.5 C14.2,3.5 14.8,4.1 14.8,4.8 V6.8",
+            "M6.5,6.8 L7.4,18.8 C7.5,19.9 8.4,20.8 9.5,20.8 H14.5 C15.6,20.8 16.5,19.9 16.6,18.8 L17.5,6.8",
+            strokeWidth = 1.8f
+        )
+    }
+}
 
 private var _filled_Autorenew: ImageVector? = null
 val Icons.Filled.Autorenew: ImageVector
@@ -192,3 +444,24 @@ val Icons.Outlined.DesktopWindows: ImageVector
         "Outlined.DesktopWindows",
         "M21,2L3,2c-1.1,0,-2,0.9,-2,2v12c0,1.1,0.9,2,2,2h7v2L8,20v2h8v-2h-2v-2h7c1.1,0,2,-0.9,2,-2L23,4c0,-1.1,-0.9,-2,-2,-2ZM21,16L3,16L3,4h18v12Z"
     ).also { _outlined_DesktopWindows = it }
+
+private var _outlined_Folder: ImageVector? = null
+val Icons.Outlined.Folder: ImageVector
+    get() = _outlined_Folder ?: materialVector(
+        "Outlined.Folder",
+        "M9.17,6l2,2H20v10H4V6h5.17M10,4H4c-1.1,0,-1.99,0.9,-1.99,2L2,18c0,1.1,0.9,2,2,2h16c1.1,0,2,-0.9,2,-2V8c0,-1.1,-0.9,-2,-2,-2h-8l-2,-2Z"
+    ).also { _outlined_Folder = it }
+
+private var _outlined_ContentCopy: ImageVector? = null
+val Icons.Outlined.ContentCopy: ImageVector
+    get() = _outlined_ContentCopy ?: materialVector(
+        "Outlined.ContentCopy",
+        "M16,1H4c-1.1,0,-2,0.9,-2,2v14h2V3h12V1ZM19,5H8c-1.1,0,-2,0.9,-2,2v14c0,1.1,0.9,2,2,2h11c1.1,0,2,-0.9,2,-2V7c0,-1.1,-0.9,-2,-2,-2ZM19,21H8V7h11v14Z"
+    ).also { _outlined_ContentCopy = it }
+
+private var _outlined_BugReport: ImageVector? = null
+val Icons.Outlined.BugReport: ImageVector
+    get() = _outlined_BugReport ?: materialVector(
+        "Outlined.BugReport",
+        "M20,8h-2.81c-0.45,-0.78,-1.07,-1.45,-1.82,-1.96L17,4.41L15.59,3l-2.17,2.17C12.96,5.06,12.49,5,12,5s-0.96,0.06,-1.41,0.17L8.41,3L7,4.41l1.62,1.63C7.88,6.55,7.26,7.22,6.81,8H4v2h2.09c-0.05,0.33,-0.09,0.66,-0.09,1v1H4v2h2v1c0,0.34,0.04,0.67,0.09,1H4v2h2.81c1.04,1.79,2.97,3,5.19,3s4.15,-1.21,5.19,-3H20v-2h-2.09c0.05,-0.33,0.09,-0.66,0.09,-1v-1h2v-2h-2v-1c0,-0.34,-0.04,-0.67,-0.09,-1H20V8ZM14,16h-4v-2h4v2ZM14,12h-4v-2h4v2Z"
+    ).also { _outlined_BugReport = it }

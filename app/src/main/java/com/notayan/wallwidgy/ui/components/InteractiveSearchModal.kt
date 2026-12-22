@@ -1,13 +1,19 @@
 package com.notayan.wallwidgy.ui.components
 
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,6 +74,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -82,10 +90,9 @@ import coil.size.Precision
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.ui.icons.Category
-import com.notayan.wallwidgy.ui.icons.DesktopWindows
 import com.notayan.wallwidgy.ui.icons.Image
 import com.notayan.wallwidgy.ui.icons.ImageSearch
-import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
+import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
@@ -157,9 +164,19 @@ fun InteractiveSearchModal(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
-    BackHandler(enabled = visible) {
-        focusManager.clearFocus()
-        onDismiss()
+    val predictiveBackProgress = remember { Animatable(0f) }
+
+    PredictiveBackHandler(enabled = visible) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveBackProgress.snapTo(backEvent.progress)
+            }
+            focusManager.clearFocus()
+            predictiveBackProgress.snapTo(0f)
+            onDismiss()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            predictiveBackProgress.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+        }
     }
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -206,8 +223,8 @@ fun InteractiveSearchModal(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180, easing = WallEase)),
-        exit = fadeOut(tween(140, easing = WallEase))
+        enter = fadeIn(tween(220, easing = WallEase)),
+        exit = fadeOut(tween(150, easing = WallMotion.ExitEase))
     ) {
         Box(
             modifier = Modifier
@@ -227,28 +244,47 @@ fun InteractiveSearchModal(
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             contentAlignment = Alignment.TopCenter
         ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(200, easing = WallEase)) +
-                    scaleIn(tween(220, easing = WallEase), initialScale = 0.96f),
-                exit = fadeOut(tween(140, easing = WallEase)) +
-                    scaleOut(tween(150, easing = WallEase), targetScale = 0.97f)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = tokens.card.copy(alpha = 0.98f),
+                border = BorderStroke(1.dp, tokens.borderStrong),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = fadeIn(tween(200, easing = WallEase)) +
+                            slideInVertically(WallMotion.SheetSpring) { it / 8 } +
+                            scaleIn(
+                                animationSpec = WallMotion.ScaleSpring,
+                                initialScale = 0.90f,
+                                transformOrigin = TransformOrigin(0.86f, 0.96f)
+                            ),
+                        exit = fadeOut(tween(140, easing = WallMotion.ExitEase)) +
+                            slideOutVertically(tween(170, easing = WallMotion.ExitEase)) { it / 10 } +
+                            scaleOut(
+                                animationSpec = tween(170, easing = WallMotion.ExitEase),
+                                targetScale = 0.92f,
+                                transformOrigin = TransformOrigin(0.86f, 0.96f)
+                            )
+                    )
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .fillMaxHeight(0.86f)
+                    .graphicsLayer {
+                        val p = predictiveBackProgress.value.coerceIn(0f, 1f)
+                        if (p > 0f) {
+                            val s = 1f - 0.09f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = 34.dp.toPx() * p
+                            alpha = 1f - 0.35f * p
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = tokens.card.copy(alpha = 0.98f),
-                    border = BorderStroke(1.dp, tokens.borderStrong),
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 720.dp)
-                        .fillMaxHeight(0.86f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Top search input bar
                         Row(
@@ -260,7 +296,7 @@ fun InteractiveSearchModal(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Search,
+                                imageVector = WallIcons.Search,
                                 contentDescription = null,
                                 tint = tokens.textSecondary,
                                 modifier = Modifier.size(20.dp)
@@ -297,18 +333,20 @@ fun InteractiveSearchModal(
                             }
 
                             if (query.isNotEmpty() || activeTag != null) {
-                                IconButton(
+                                Surface(
                                     onClick = {
                                         query = ""
                                         activeTag = null
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    shape = RoundedCornerShape(WallRadius.pill),
+                                    color = tokens.control,
+                                    border = BorderStroke(1.dp, tokens.border)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Clear search",
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = "Clear",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             }
@@ -367,7 +405,7 @@ fun InteractiveSearchModal(
                                 SearchFilterChip(
                                     label = "Desktop",
                                     count = counts.second,
-                                    icon = Icons.Outlined.DesktopWindows,
+                                    icon = WallIcons.Monitor,
                                     selected = platformFilter == "Desktop",
                                     onClick = {
                                         platformFilter = if (platformFilter == "Desktop") null else "Desktop"
@@ -378,7 +416,7 @@ fun InteractiveSearchModal(
                                 SearchFilterChip(
                                     label = "Mobile",
                                     count = counts.third,
-                                    icon = Icons.Outlined.StayCurrentPortrait,
+                                    icon = WallIcons.Phone,
                                     selected = platformFilter == "Mobile",
                                     onClick = {
                                         platformFilter = if (platformFilter == "Mobile") null else "Mobile"
@@ -439,52 +477,63 @@ fun InteractiveSearchModal(
                                     }
                                 )
                             }
-                        } else if (isGridView) {
-                            LazyVerticalGrid(
-                                state = gridState,
-                                columns = GridCells.Fixed(2),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentPadding = PaddingValues(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(
-                                    items = results,
-                                    key = { it.fileName }
-                                ) { wallpaper ->
-                                    SearchGridTile(
-                                        wallpaper = wallpaper,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            onSelectWallpaper(wallpaper)
-                                        }
-                                    )
-                                }
-                            }
                         } else {
-                            LazyColumn(
-                                state = listState,
+                            AnimatedContent(
+                                targetState = isGridView,
+                                transitionSpec = {
+                                    (fadeIn(tween(200, easing = WallEase)) +
+                                        scaleIn(WallMotion.ScaleSpring, initialScale = 0.96f)) togetherWith
+                                        fadeOut(tween(120, easing = WallMotion.ExitEase))
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                items(
-                                    items = results,
-                                    key = { it.fileName }
-                                ) { wallpaper ->
-                                    SearchResultRow(
-                                        wallpaper = wallpaper,
-                                        isFavorite = favorites.contains(wallpaper.fileName),
-                                        onToggleFavorite = { viewModel.toggleFavorite(wallpaper) },
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            onSelectWallpaper(wallpaper)
+                                label = "search_layout_toggle"
+                            ) { gridMode ->
+                                if (gridMode) {
+                                    LazyVerticalGrid(
+                                        state = gridState,
+                                        columns = GridCells.Fixed(2),
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(
+                                            items = results,
+                                            key = { it.fileName }
+                                        ) { wallpaper ->
+                                            SearchGridTile(
+                                                wallpaper = wallpaper,
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    onSelectWallpaper(wallpaper)
+                                                }
+                                            )
                                         }
-                                    )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        items(
+                                            items = results,
+                                            key = { it.fileName }
+                                        ) { wallpaper ->
+                                            SearchResultRow(
+                                                wallpaper = wallpaper,
+                                                isFavorite = favorites.contains(wallpaper.fileName),
+                                                onToggleFavorite = { viewModel.toggleFavorite(wallpaper) },
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    onSelectWallpaper(wallpaper)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -493,7 +542,6 @@ fun InteractiveSearchModal(
             }
         }
     }
-}
 
 @Composable
 private fun SearchFilterChip(
@@ -579,7 +627,7 @@ private fun SearchResultRow(
                     .size(160, 160)
                     .precision(Precision.INEXACT)
                     .bitmapConfig(Bitmap.Config.RGB_565)
-                    .crossfade(false)
+                    .crossfade(140)
                     .build()
             }
             AsyncImage(
@@ -620,7 +668,7 @@ private fun SearchResultRow(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    imageVector = if (isFavorite) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                     contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
                     tint = if (isFavorite) tokens.accent else tokens.textSecondary,
                     modifier = Modifier.size(18.dp)
@@ -647,7 +695,7 @@ private fun SearchGridTile(
             .size(360, 480)
             .precision(Precision.INEXACT)
             .bitmapConfig(Bitmap.Config.RGB_565)
-            .crossfade(false)
+            .crossfade(140)
             .build()
     }
 

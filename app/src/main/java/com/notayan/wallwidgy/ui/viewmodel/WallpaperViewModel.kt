@@ -1,10 +1,21 @@
 package com.notayan.wallwidgy.ui.viewmodel
 
+import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.size.Scale
+import com.notayan.wallwidgy.auth.AppAuthManager
+import com.notayan.wallwidgy.auth.AuthState
+import com.notayan.wallwidgy.auth.KeystoreAuthTokenStore
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.network.DohMode
 import com.notayan.wallwidgy.network.DohStatus
@@ -57,6 +68,31 @@ internal fun buildFeedFilterKey(
 ): String {
     val sortPart = if (isRandomSort) "rand_$randomSeed" else "ordered"
     return "${orientation ?: "all"}_${categories.sorted().joinToString(",")}_${query.trim()}_$sortPart"
+}
+
+internal fun normalizeFavoriteKey(id: String): String =
+    id.trim().substringBeforeLast('.').lowercase()
+
+internal fun reconcileCloudFavoritesToLocal(
+    cloudFavorites: List<String>,
+    catalog: List<Wallpaper>
+): Set<String> {
+    if (cloudFavorites.isEmpty()) return emptySet()
+    val catalogByNorm = HashMap<String, String>(catalog.size)
+    for (wp in catalog) {
+        val norm = normalizeFavoriteKey(wp.fileName)
+        if (norm.isNotEmpty() && !catalogByNorm.containsKey(norm)) {
+            catalogByNorm[norm] = wp.fileName
+        }
+    }
+    return buildSet(cloudFavorites.size) {
+        for (raw in cloudFavorites) {
+            val clean = raw.trim()
+            if (clean.isEmpty()) continue
+            val matchedLocal = catalogByNorm[normalizeFavoriteKey(clean)]
+            add(matchedLocal ?: clean)
+        }
+    }
 }
 
 sealed class UiState {
@@ -112,6 +148,10 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun setSystemWallpaperPreviews(home: ImageBitmap?, lock: ImageBitmap?) {
         _systemWallpaperPreviews.value = home to lock
+    }
+
+    fun invalidateSystemWallpaperPreviews() {
+        _systemWallpaperPreviews.value = null
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -171,6 +211,33 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val rotationLastTime = favoritesRepository.rotationLastTime
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
+    val rotationLastFile = favoritesRepository.rotationLastFile
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val rotationLastLockFile = favoritesRepository.rotationLastLockFile
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val rotationLastError = favoritesRepository.rotationLastError
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val rotationOrder = favoritesRepository.rotationOrder
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "shuffle")
+
+    val rotationWifiOnly = favoritesRepository.rotationWifiOnly
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val rotationChargingOnly = favoritesRepository.rotationChargingOnly
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val rotationShowNotification = favoritesRepository.rotationShowNotification
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val rotationFolderUri = favoritesRepository.rotationFolderUri
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val rotationLockFolderUri = favoritesRepository.rotationLockFolderUri
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     val semanticSearchEnabled = favoritesRepository.semanticSearchEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -218,12 +285,12 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }.flowOn(Dispatchers.Default)
      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val sortStateFlow = combine(_isRandomSort, _randomSeed, _heroSeed) { enabled, seed, heroSeed ->
-        Triple(enabled, seed, heroSeed)
+    private val sortStateFlow = combine(_isRandomSort, _randomSeed) { enabled, seed ->
+        enabled to seed
     }
 
     @OptIn(FlowPreview::class)
-    val feedState: StateFlow<WallpaperFeedState> = combine(
+    private val baseFeedStateFlow = combine(
         _allWallpapers,
         _searchQuery.debounce { query -> if (query.isEmpty()) 0L else 120L },
         _selectedCategories,
@@ -233,7 +300,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         }
     ) { all, query, categories, orientation, flags ->
         val useSemantic = flags.first
-        val (randomEnabled, randomSeed, heroSeed) = flags.second
+        val (randomEnabled, randomSeed) = flags.second
         val filtered = all.filter { wallpaper ->
             val matchesCategory = if (categories.isEmpty()) true else {
                 val cleanWallpaperCategory = wallpaper.category.removePrefix("#").trim().lowercase()
@@ -281,23 +348,101 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             queried
         }
 
-        val heroSlides = if (query.isEmpty() && finalWallpapers.size >= 5) {
+        Triple(
+            buildFeedFilterKey(orientation, categories, query, randomEnabled, randomSeed),
+            query.isEmpty(),
+            finalWallpapers
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val feedState: StateFlow<WallpaperFeedState> = combine(
+        baseFeedStateFlow,
+        _heroSeed
+    ) { (filterKey, isQueryEmpty, finalWallpapers), heroSeed ->
+        val heroSlides = if (isQueryEmpty && finalWallpapers.size >= 5) {
             pickRandomHeroWallpapers(finalWallpapers, count = 6, random = Random(heroSeed))
         } else {
             emptyList()
         }
-
         WallpaperFeedState(
-            filterKey = buildFeedFilterKey(orientation, categories, query, randomEnabled, randomSeed),
+            filterKey = filterKey,
             wallpapers = finalWallpapers,
             heroWallpapers = heroSlides
         )
     }.flowOn(Dispatchers.Default)
      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WallpaperFeedState())
 
+    private val authManager by lazy {
+        AppAuthManager(
+            tokenStorage = KeystoreAuthTokenStore(favoritesRepository.context),
+            httpClient = NetworkModule.okHttpClient
+        )
+    }
+
+    val communityClient by lazy {
+        com.notayan.wallwidgy.community.CommunityApiClient(authManager)
+    }
+
+    private val _communityDetailList = MutableStateFlow<List<com.notayan.wallwidgy.community.CommunitySubmission>>(emptyList())
+    val communityDetailList: StateFlow<List<com.notayan.wallwidgy.community.CommunitySubmission>> = _communityDetailList.asStateFlow()
+
+    private val _selectedCommunityId = MutableStateFlow<String?>(null)
+    val selectedCommunityId: StateFlow<String?> = _selectedCommunityId.asStateFlow()
+
+    fun openCommunityDetail(
+        items: List<com.notayan.wallwidgy.community.CommunitySubmission>,
+        selectedId: String
+    ) {
+        _communityDetailList.value = items
+        _selectedCommunityId.value = selectedId
+    }
+
+    fun updateCommunityItem(updated: com.notayan.wallwidgy.community.CommunitySubmission) {
+        _communityDetailList.value = _communityDetailList.value.map {
+            if (it.id == updated.id) updated else it
+        }
+    }
+
+    fun removeCommunityItem(id: String) {
+        _communityDetailList.value = _communityDetailList.value.filterNot { it.id == id }
+    }
+
+    fun clearCommunityDetail() {
+        _selectedCommunityId.value = null
+        _communityDetailList.value = emptyList()
+    }
+
+    private val _authState = MutableStateFlow<AuthState>(AuthState.SignedOut)
+    val authState: StateFlow<AuthState> = _authState.asStateFlow()
+
+    private val _authNotice = MutableStateFlow<String?>(null)
+    val authNotice: StateFlow<String?> = _authNotice.asStateFlow()
+
+    private val _applyingSetupSlotId = MutableStateFlow<String?>(null)
+    val applyingSetupSlotId: StateFlow<String?> = _applyingSetupSlotId.asStateFlow()
+
     init {
+        observeAuthSession()
         observeIndicesAndFetch()
         initSearchEngineFromPreferences()
+        ensureAutoWallpaperScheduledIfEnabled()
+    }
+
+    private fun ensureAutoWallpaperScheduledIfEnabled() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snapshot = favoritesRepository.getRotationSnapshot()
+            if (!snapshot.enabled) return@launch
+            val durationHours = favoritesRepository.rotationDuration.first().coerceAtLeast(1)
+            scheduleAutoWallpaper(
+                context = favoritesRepository.context,
+                enabled = true,
+                durationHours = durationHours,
+                mode = snapshot.mode,
+                wifiOnly = snapshot.wifiOnly,
+                chargingOnly = snapshot.chargingOnly,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
+        }
     }
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -305,8 +450,23 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     private var fetchJob: kotlinx.coroutines.Job? = null
     private var activeFetchToken: Long = 0L
+    private var lastHeroRefreshMs: Long = System.currentTimeMillis()
+
+    fun refreshHeroWallpapers() {
+        lastHeroRefreshMs = System.currentTimeMillis()
+        _heroSeed.value = System.nanoTime()
+    }
+
+    fun refreshHeroIfStale(minIntervalMs: Long = 30_000L) {
+        val now = System.currentTimeMillis()
+        if (now - lastHeroRefreshMs >= minIntervalMs) {
+            lastHeroRefreshMs = now
+            _heroSeed.value = System.nanoTime()
+        }
+    }
 
     fun refreshWallpapers() {
+        lastHeroRefreshMs = System.currentTimeMillis()
         _heroSeed.value = System.nanoTime()
         _isRefreshing.value = true
         NetworkModule.resetDohSessionFallback()
@@ -353,6 +513,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                     if (cached.wallpapers.isNotEmpty()) {
                         _allWallpapers.value = cached.wallpapers
                         _uiState.value = UiState.Success(cached.wallpapers)
+                        reconcileSignedInFavoritesWithCatalog(cached.wallpapers)
                         if (!cached.hasStaleOrMissing) return@launch
                     } else {
                         _uiState.value = UiState.Loading
@@ -371,6 +532,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                     if (_allWallpapers.value != fresh.wallpapers || _uiState.value !is UiState.Success) {
                         _allWallpapers.value = fresh.wallpapers
                         _uiState.value = UiState.Success(fresh.wallpapers)
+                        reconcileSignedInFavoritesWithCatalog(fresh.wallpapers)
                     }
                 } else if (_uiState.value !is UiState.Success) {
                     _uiState.value = if (fresh.hasStaleOrMissing) {
@@ -396,7 +558,228 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun toggleFavorite(wallpaper: Wallpaper) {
         viewModelScope.launch {
-            favoritesRepository.toggleFavorite(wallpaper.fileName)
+            val isNowFavorite = favoritesRepository.toggleFavorite(wallpaper.fileName)
+            if (_authState.value is AuthState.SignedIn) {
+                val action = if (isNowFavorite) "add" else "remove"
+                authManager.syncSingleFavorite(wallpaper.fileName, action)
+            }
+        }
+    }
+
+    private fun observeAuthSession() {
+        viewModelScope.launch {
+            val initialState = withContext(Dispatchers.IO) {
+                authManager.authState.value
+            }
+            _authState.value = initialState
+            if (initialState is AuthState.SignedIn) {
+                syncAccountNow(mergeLocal = true, silent = true)
+            }
+            authManager.authState.collect { nextState ->
+                _authState.value = nextState
+            }
+        }
+    }
+
+    private fun reconcileSignedInFavoritesWithCatalog(catalog: List<Wallpaper>) {
+        val currentAuth = _authState.value as? AuthState.SignedIn ?: return
+        val cloudFavs = currentAuth.snapshot.favorites
+        if (cloudFavs.isEmpty() || catalog.isEmpty()) return
+        viewModelScope.launch {
+            val reconciled = reconcileCloudFavoritesToLocal(cloudFavs, catalog)
+            if (reconciled != favoritesRepository.favorites.first()) {
+                favoritesRepository.replaceFavorites(reconciled)
+            }
+        }
+    }
+
+    fun isCallbackUri(uri: Uri?): Boolean = authManager.isCallbackUri(uri)
+
+    fun startBrowserLogin(context: Context) {
+        _authNotice.value = null
+        authManager.launchBrowserLogin(context).onFailure { err ->
+            _authNotice.value = err.message ?: "Could not open browser for sign-in"
+        }
+    }
+
+    fun onActivityResumedAfterBrowser() {
+        authManager.cancelAuthorizingIfPending()
+    }
+
+    fun handleAuthCallback(uri: Uri, onSignedIn: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val res = authManager.handleAuthCallback(uri)
+            res.onSuccess { snapshot ->
+                val localFavs = favoritesRepository.favorites.first().toList()
+                val syncedFavs = if (localFavs.isNotEmpty()) {
+                    authManager.syncFavorites(localFavs, mode = "merge").getOrDefault(snapshot.favorites)
+                } else {
+                    snapshot.favorites
+                }
+                val reconciled = reconcileCloudFavoritesToLocal(syncedFavs, _allWallpapers.value)
+                favoritesRepository.replaceFavorites(reconciled)
+                val label = snapshot.user.username?.let { "@$it" } ?: snapshot.user.displayName
+                _authNotice.value = "Signed in as $label"
+                onSignedIn?.invoke()
+            }.onFailure { err ->
+                _authNotice.value = err.message ?: "Sign-in was canceled or failed"
+            }
+        }
+    }
+
+    fun syncAccountNow(mergeLocal: Boolean = true, silent: Boolean = false) {
+        if (_authState.value !is AuthState.SignedIn) return
+        viewModelScope.launch {
+            if (!silent) _authNotice.value = null
+            val localFavs = favoritesRepository.favorites.first().toList()
+            if (mergeLocal && localFavs.isNotEmpty()) {
+                authManager.syncFavorites(localFavs, mode = "merge")
+            }
+            val res = authManager.fetchSyncSnapshot()
+            res.onSuccess { snapshot ->
+                val reconciled = reconcileCloudFavoritesToLocal(snapshot.favorites, _allWallpapers.value)
+                favoritesRepository.replaceFavorites(reconciled)
+                if (!silent) {
+                    _authNotice.value = "Synced with WallWidgy cloud"
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _authNotice.value = err.message ?: "Sync failed"
+                }
+            }
+        }
+    }
+
+    fun signOutAccount() {
+        viewModelScope.launch {
+            authManager.signOut()
+            _authNotice.value = "Signed out of WallWidgy account"
+        }
+    }
+
+    fun clearAuthNotice() {
+        _authNotice.value = null
+    }
+
+    fun findWallpaperForSetupSlot(
+        id: String?,
+        name: String?,
+        previewUrl: String
+    ): Wallpaper? {
+        val list = _allWallpapers.value
+        val candidates = listOfNotNull(id, name, previewUrl.substringAfterLast('/').substringBefore('?'))
+            .map { normalizeFavoriteKey(it) }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return null
+        return list.firstOrNull { wp ->
+            val wpNorm = normalizeFavoriteKey(wp.fileName)
+            wpNorm in candidates
+        }
+    }
+
+    private suspend fun fetchWallpaperBitmap(
+        appContext: Context,
+        imageUrl: String,
+        label: String
+    ): android.graphics.Bitmap {
+        val (targetW, targetH) = com.notayan.wallwidgy.wallpaper.WallpaperSetter.resolveFixedDisplaySize(appContext)
+        val req = ImageRequest.Builder(appContext)
+            .data(imageUrl)
+            .size(targetW, targetH)
+            .allowHardware(false)
+            .scale(Scale.FILL)
+            .precision(coil.size.Precision.INEXACT)
+            .build()
+        val res = appContext.imageLoader.execute(req)
+        return (res as? SuccessResult)?.drawable?.let { (it as? BitmapDrawable)?.bitmap }
+            ?: throw IllegalStateException("Could not download $label wallpaper")
+    }
+
+    private fun applyBitmapForFlags(
+        appContext: Context,
+        wm: WallpaperManager,
+        bitmap: android.graphics.Bitmap,
+        targetFlags: Int
+    ) {
+        com.notayan.wallwidgy.wallpaper.WallpaperSetter.applyFixedWallpaper(
+            context = appContext,
+            bitmap = bitmap,
+            flags = targetFlags,
+            wallpaperManager = wm
+        )
+    }
+
+    fun recordAppliedWallpaper(fileKey: String, flags: Int) {
+        val homeKey = if ((flags and WallpaperManager.FLAG_SYSTEM) != 0 || flags == 0) fileKey else null
+        val lockKey = if ((flags and WallpaperManager.FLAG_LOCK) != 0 || flags == 0) fileKey else null
+        if (homeKey == null && lockKey == null) return
+        viewModelScope.launch {
+            favoritesRepository.setLastAppliedPreview(homeKey = homeKey, lockKey = lockKey)
+            invalidateSystemWallpaperPreviews()
+        }
+    }
+
+    fun applySetupWallpaper(
+        context: Context,
+        slotKey: String,
+        imageUrl: String,
+        targetFlags: Int
+    ) {
+        if (_applyingSetupSlotId.value != null) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _applyingSetupSlotId.value = slotKey
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bitmap = fetchWallpaperBitmap(appContext, imageUrl, "setup")
+                    applyBitmapForFlags(appContext, WallpaperManager.getInstance(appContext), bitmap, targetFlags)
+                }
+            }
+            if (result.isSuccess) {
+                favoritesRepository.setLastAppliedPreview(
+                    homeKey = if ((targetFlags and WallpaperManager.FLAG_SYSTEM) != 0) imageUrl else null,
+                    lockKey = if ((targetFlags and WallpaperManager.FLAG_LOCK) != 0) imageUrl else null
+                )
+                invalidateSystemWallpaperPreviews()
+            }
+            _applyingSetupSlotId.value = null
+            _authNotice.value = result.fold(
+                onSuccess = { "Setup wallpaper applied" },
+                onFailure = { err -> err.message ?: "Failed to apply wallpaper" }
+            )
+        }
+    }
+
+    fun applySetupPair(
+        context: Context,
+        setupKey: String,
+        homeUrl: String,
+        lockUrl: String
+    ) {
+        if (_applyingSetupSlotId.value != null) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _applyingSetupSlotId.value = setupKey
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val wm = WallpaperManager.getInstance(appContext)
+                    val homeBitmap = fetchWallpaperBitmap(appContext, homeUrl, "homescreen")
+                    val lockBitmap = fetchWallpaperBitmap(appContext, lockUrl, "lockscreen")
+                    applyBitmapForFlags(appContext, wm, homeBitmap, WallpaperManager.FLAG_SYSTEM)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        applyBitmapForFlags(appContext, wm, lockBitmap, WallpaperManager.FLAG_LOCK)
+                    }
+                }
+            }
+            if (result.isSuccess) {
+                favoritesRepository.setLastAppliedPreview(homeKey = homeUrl, lockKey = lockUrl)
+                invalidateSystemWallpaperPreviews()
+            }
+            _applyingSetupSlotId.value = null
+            _authNotice.value = result.fold(
+                onSuccess = { "Setup applied to homescreen & lockscreen" },
+                onFailure = { err -> err.message ?: "Failed to apply setup" }
+            )
         }
     }
 
@@ -506,42 +889,80 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     fun getSimilarWallpapers(wallpaper: Wallpaper): List<Wallpaper> {
-        val curData = wallpaper.data ?: return emptyList()
-        val curCharSet = curData.characterNames?.toHashSet()
-        val curColorSet = curData.primaryColors?.toHashSet()
+        val curData = wallpaper.data
+        val curSeries = curData?.series?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+        val curStyle = curData?.artStyle?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+        val curPalette = curData?.colorPalette?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+        val curMood = curData?.mood?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+        val curCategory = (curData?.category?.takeIf { it.isNotBlank() } ?: wallpaper.category)
+            .removePrefix("#").trim().takeIf { it.isNotEmpty() }?.lowercase()
+        val curCharSet = curData?.characterNames
+            ?.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.lowercase() }
+            ?.toHashSet()
+        val curColorSet = curData?.primaryColors
+            ?.mapNotNull { it.removePrefix("#").trim().takeIf { s -> s.isNotEmpty() }?.lowercase() }
+            ?.toHashSet()
+        val curTags = curData?.tags
+            ?.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.lowercase() }
+            ?.toHashSet()
 
         val scored = ArrayList<Pair<Wallpaper, Int>>(32)
         for (other in _allWallpapers.value) {
             if (other.fileName == wallpaper.fileName) continue
-            val otherData = other.data ?: continue
+            val otherData = other.data
             var score = 0
 
-            if (curData.artStyle == otherData.artStyle) score += 5
-            if (curData.series != null && curData.series == otherData.series) score += 10
+            val otherSeries = otherData?.series?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+            if (curSeries != null && curSeries == otherSeries) score += 10
 
-            if (!curCharSet.isNullOrEmpty() && !otherData.characterNames.isNullOrEmpty()) {
+            val otherStyle = otherData?.artStyle?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+            if (curStyle != null && curStyle == otherStyle) score += 5
+
+            if (!curCharSet.isNullOrEmpty() && !otherData?.characterNames.isNullOrEmpty()) {
                 var commonChars = 0
                 for (c in otherData.characterNames) {
-                    if (c in curCharSet) commonChars++
+                    val norm = c.trim().lowercase()
+                    if (norm.isNotEmpty() && norm in curCharSet) commonChars++
                 }
-                score += commonChars * 3
+                score += commonChars * 4
             }
 
-            if (!curColorSet.isNullOrEmpty() && !otherData.primaryColors.isNullOrEmpty()) {
+            if (!curColorSet.isNullOrEmpty() && !otherData?.primaryColors.isNullOrEmpty()) {
                 var commonCols = 0
                 for (col in otherData.primaryColors) {
-                    if (col in curColorSet) commonCols++
+                    val norm = col.removePrefix("#").trim().lowercase()
+                    if (norm.isNotEmpty() && norm in curColorSet) commonCols++
                 }
-                score += (commonCols * 1.5).toInt()
+                score += commonCols * 2
             }
 
-            if (curData.colorPalette == otherData.colorPalette) score += 2
-            if (curData.mood == otherData.mood) score += 2
-            if (curData.category == otherData.category) score += 4
-
-            if (score > 0) {
-                scored.add(other to score)
+            if (!curTags.isNullOrEmpty() && !otherData?.tags.isNullOrEmpty()) {
+                var commonTags = 0
+                for (tag in otherData.tags) {
+                    val norm = tag.trim().lowercase()
+                    if (norm.isNotEmpty() && norm in curTags) commonTags++
+                }
+                score += minOf(commonTags, 4) * 2
             }
+
+            val otherPalette = otherData?.colorPalette?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+            if (curPalette != null && curPalette == otherPalette) score += 2
+
+            val otherMood = otherData?.mood?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+            if (curMood != null && curMood == otherMood) score += 2
+
+            val otherCategory = (otherData?.category?.takeIf { it.isNotBlank() } ?: other.category)
+                .removePrefix("#").trim().takeIf { it.isNotEmpty() }?.lowercase()
+            if (curCategory != null && curCategory == otherCategory) score += 4
+
+            if (score <= 0) continue
+
+            // Prefer matching orientation so the horizontal strip feels coherent
+            if (other.orientation.equals(wallpaper.orientation, ignoreCase = true)) {
+                score += 3
+            }
+
+            scored.add(other to score)
         }
         if (scored.isEmpty()) return emptyList()
         scored.sortByDescending { it.second }
@@ -568,14 +989,28 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationEnabled(context: Context, enabled: Boolean) {
         viewModelScope.launch {
             favoritesRepository.setRotationEnabled(enabled)
-            val duration = rotationDuration.value
-            scheduleAutoWallpaper(context, enabled, duration)
+            if (enabled) {
+                favoritesRepository.setRotationLastError(null)
+            }
+            rescheduleAutoWallpaperIfEnabled(
+                context = context,
+                enabled = enabled,
+                policy = ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+            )
         }
     }
 
-    fun setRotationMode(mode: String) {
+    fun setRotationMode(context: Context, mode: String) {
         viewModelScope.launch {
             favoritesRepository.setRotationMode(mode)
+            if (favoritesRepository.rotationEnabled.first()) {
+                rescheduleAutoWallpaperIfEnabled(
+                    context = context,
+                    enabled = true,
+                    mode = mode,
+                    policy = ExistingPeriodicWorkPolicy.UPDATE
+                )
+            }
         }
     }
 
@@ -588,8 +1023,14 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     fun setRotationDuration(context: Context, durationHours: Int) {
         viewModelScope.launch {
             favoritesRepository.setRotationDuration(durationHours)
-            val enabled = rotationEnabled.value
-            scheduleAutoWallpaper(context, enabled, durationHours)
+            if (favoritesRepository.rotationEnabled.first()) {
+                rescheduleAutoWallpaperIfEnabled(
+                    context = context,
+                    enabled = true,
+                    durationHours = durationHours,
+                    policy = ExistingPeriodicWorkPolicy.UPDATE
+                )
+            }
         }
     }
 
@@ -612,6 +1053,80 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         viewModelScope.launch {
             favoritesRepository.setRotationLockCategory(category)
         }
+    }
+
+    fun setRotationOrder(order: String) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationOrder(order)
+        }
+    }
+
+    fun setRotationWifiOnly(context: Context, wifiOnly: Boolean) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationWifiOnly(wifiOnly)
+            if (favoritesRepository.rotationEnabled.first()) {
+                rescheduleAutoWallpaperIfEnabled(
+                    context = context,
+                    enabled = true,
+                    wifiOnly = wifiOnly,
+                    policy = ExistingPeriodicWorkPolicy.UPDATE
+                )
+            }
+        }
+    }
+
+    fun setRotationChargingOnly(context: Context, chargingOnly: Boolean) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationChargingOnly(chargingOnly)
+            if (favoritesRepository.rotationEnabled.first()) {
+                rescheduleAutoWallpaperIfEnabled(
+                    context = context,
+                    enabled = true,
+                    chargingOnly = chargingOnly,
+                    policy = ExistingPeriodicWorkPolicy.UPDATE
+                )
+            }
+        }
+    }
+
+    fun setRotationShowNotification(showNotification: Boolean) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationShowNotification(showNotification)
+        }
+    }
+
+    fun setRotationFolderUri(uri: String) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationFolderUri(uri)
+        }
+    }
+
+    fun setRotationLockFolderUri(uri: String) {
+        viewModelScope.launch {
+            favoritesRepository.setRotationLockFolderUri(uri)
+        }
+    }
+
+    private suspend fun rescheduleAutoWallpaperIfEnabled(
+        context: Context,
+        enabled: Boolean,
+        durationHours: Int? = null,
+        mode: String? = null,
+        wifiOnly: Boolean? = null,
+        chargingOnly: Boolean? = null,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
+    ) {
+        val snapshot = favoritesRepository.getRotationSnapshot()
+        val resolvedDuration = (durationHours ?: favoritesRepository.rotationDuration.first()).coerceAtLeast(1)
+        scheduleAutoWallpaper(
+            context = context,
+            enabled = enabled,
+            durationHours = resolvedDuration,
+            mode = mode ?: snapshot.mode,
+            wifiOnly = wifiOnly ?: snapshot.wifiOnly,
+            chargingOnly = chargingOnly ?: snapshot.chargingOnly,
+            policy = policy
+        )
     }
 
     fun setHeroHeaderEnabled(enabled: Boolean) {
@@ -659,31 +1174,59 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         }
     }
 
-    fun scheduleAutoWallpaper(context: Context, enabled: Boolean, durationHours: Int) {
-        val workManager = WorkManager.getInstance(context)
-        workManager.cancelUniqueWork("AutoWallpaperRotation")
-        if (enabled) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val workRequest = PeriodicWorkRequestBuilder<AutoWallpaperWorker>(
-                durationHours.toLong(), TimeUnit.HOURS
-            )
-                .setConstraints(constraints)
-                .build()
-            workManager.enqueueUniquePeriodicWork(
-                "AutoWallpaperRotation",
-                ExistingPeriodicWorkPolicy.UPDATE,
-                workRequest
-            )
+    fun scheduleAutoWallpaper(
+        context: Context,
+        enabled: Boolean,
+        durationHours: Int,
+        mode: String = rotationMode.value,
+        wifiOnly: Boolean = rotationWifiOnly.value,
+        chargingOnly: Boolean = rotationChargingOnly.value,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+    ) {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        if (!enabled) {
+            workManager.cancelUniqueWork("AutoWallpaperRotation")
+            return
         }
+        val safeHours = durationHours.coerceAtLeast(1).toLong()
+        val networkType = when {
+            mode == "folder" -> NetworkType.NOT_REQUIRED
+            wifiOnly -> NetworkType.UNMETERED
+            else -> NetworkType.CONNECTED
+        }
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(networkType)
+            .setRequiresCharging(chargingOnly)
+            .build()
+        val workRequestBuilder = PeriodicWorkRequestBuilder<AutoWallpaperWorker>(
+            safeHours, TimeUnit.HOURS
+        )
+            .setConstraints(constraints)
+        if (policy == ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE) {
+            workRequestBuilder.setInitialDelay(safeHours, TimeUnit.HOURS)
+        }
+        val workRequest = workRequestBuilder.build()
+        workManager.enqueueUniquePeriodicWork(
+            "AutoWallpaperRotation",
+            policy,
+            workRequest
+        )
     }
 
     fun rotateNow(context: Context) {
-        val workManager = WorkManager.getInstance(context)
+        invalidateSystemWallpaperPreviews()
+        viewModelScope.launch {
+            favoritesRepository.setRotationLastError(null)
+        }
+        val workManager = WorkManager.getInstance(context.applicationContext)
         val workRequest = OneTimeWorkRequestBuilder<AutoWallpaperWorker>()
+            .setInputData(workDataOf(AutoWallpaperWorker.KEY_FORCE_RUN to true))
             .build()
-        workManager.enqueue(workRequest)
+        workManager.enqueueUniqueWork(
+            "AutoWallpaperManual",
+            ExistingWorkPolicy.REPLACE,
+            workRequest
+        )
     }
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)

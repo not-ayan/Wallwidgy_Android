@@ -283,13 +283,13 @@ private fun VerticalScrollbarTrack(
             if (targetState > 0f) {
                 emphasisAnim.animateTo(
                     targetValue = targetState,
-                    animationSpec = tween(durationMillis = 150, easing = WallEase)
+                    animationSpec = tween(durationMillis = 160, easing = WallMotion.MoveEase)
                 )
             } else {
                 delay(850)
                 emphasisAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 240, easing = WallEase)
+                    animationSpec = tween(durationMillis = 260, easing = WallMotion.ExitEase)
                 )
             }
         }

@@ -1,12 +1,18 @@
 package com.notayan.wallwidgy.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,10 +39,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,11 +78,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,25 +99,24 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.ui.components.CategoryBar
-import com.notayan.wallwidgy.ui.components.InteractiveSearchModal
 import com.notayan.wallwidgy.ui.components.VerticalStaggeredGridScrollbar
 import com.notayan.wallwidgy.ui.components.WallBackToTopButton
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
+import com.notayan.wallwidgy.ui.components.WallMotion
 import com.notayan.wallwidgy.ui.components.WallEmptyState
 import com.notayan.wallwidgy.ui.components.WallRadius
 import com.notayan.wallwidgy.ui.components.WallpaperCard
 import com.notayan.wallwidgy.ui.components.WallpaperShimmerGrid
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
 import com.notayan.wallwidgy.ui.components.smoothScrollToTop
-import com.notayan.wallwidgy.ui.icons.Casino
 import com.notayan.wallwidgy.ui.icons.CloudOff
-import com.notayan.wallwidgy.ui.icons.DesktopWindows
 import com.notayan.wallwidgy.ui.icons.ImageSearch
-import com.notayan.wallwidgy.ui.icons.StayCurrentPortrait
+import com.notayan.wallwidgy.ui.icons.WallIcons
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.viewmodel.UiState
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
@@ -123,6 +134,11 @@ private val HeroSelectedFg = Color(0xFF10120E)
 fun HomeScreen(
     viewModel: WallpaperViewModel,
     reselectSignal: Int = 0,
+    isSearchExpanded: Boolean = false,
+    hasUpdateAvailable: Boolean = false,
+    onToggleSearch: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onWallpaperClick: (Wallpaper) -> Unit
 ) {
     val layout = rememberWallLayout()
@@ -139,8 +155,8 @@ fun HomeScreen(
     val isRandomSort by viewModel.isRandomSort.collectAsState()
     val heroHeaderEnabled by viewModel.heroHeaderEnabled.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val authState by viewModel.authState.collectAsState()
 
-    var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var scrollToTopRequest by remember { mutableIntStateOf(0) }
 
     // State objects passed down cleanly so scrolling state transitions NEVER recompose HomeScreen root
@@ -199,13 +215,9 @@ fun HomeScreen(
     }
 
     val columns = layout.wallpaperColumns(isDesktopOrientation = selectedOrientation == "Desktop")
-    val navBottomInset = if (layout.isWide) {
-        0.dp
-    } else {
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    }
-    val gridBottomPadding = if (layout.isWide) 20.dp else 94.dp + navBottomInset
-    val overlayBottomOffset = if (layout.isWide) 16.dp else 86.dp + navBottomInset
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val gridBottomPadding = (if (layout.isWide) 104.dp else 94.dp) + navBottomInset
+    val overlayBottomOffset = (if (layout.isWide) 96.dp else 86.dp) + navBottomInset
     val refreshState = rememberPullToRefreshState()
 
     val heroHeight = remember(layout.heightDp, selectedOrientation) {
@@ -281,7 +293,7 @@ fun HomeScreen(
                                     viewModel.setSearchQuery("")
                                     viewModel.clearCategories()
                                     viewModel.setOrientation(null)
-                                    isSearchExpanded = false
+                                    if (isSearchExpanded) onToggleSearch()
                                 }
                             )
                         }
@@ -345,6 +357,7 @@ fun HomeScreen(
                                     isHeroVisibleState = isHeroVisibleState,
                                     wallpapers = filteredWallpapers,
                                     viewModel = viewModel,
+                                    onRefreshHero = { viewModel.refreshHeroIfStale() },
                                     onWallpaperClick = onWallpaperClick
                                 )
                                 VerticalStaggeredGridScrollbar(
@@ -373,12 +386,16 @@ fun HomeScreen(
             selectedOrientation = selectedOrientation,
             isSearchExpanded = isSearchExpanded,
             isRandomSort = isRandomSort,
+            hasUpdateAvailable = hasUpdateAvailable,
+            authState = authState,
             categories = categories,
             selectedCategories = selectedCategories,
             onSelectOrientation = viewModel::setOrientation,
-            onToggleSearch = { isSearchExpanded = !isSearchExpanded },
+            onToggleSearch = onToggleSearch,
             onToggleRandomSort = viewModel::toggleRandomSort,
             onReshuffleRandomSort = viewModel::reshuffleRandomSort,
+            onOpenSettings = onOpenSettings,
+            onOpenProfile = onOpenProfile,
             onCategoryClick = viewModel::toggleCategory,
             onAllCategoriesClick = {
                 if (selectedCategories.isEmpty()) {
@@ -394,13 +411,6 @@ fun HomeScreen(
             },
             modifier = Modifier.align(Alignment.TopCenter)
         )
-
-        InteractiveSearchModal(
-            visible = isSearchExpanded,
-            viewModel = viewModel,
-            onDismiss = { isSearchExpanded = false },
-            onSelectWallpaper = onWallpaperClick
-        )
     }
 }
 
@@ -413,12 +423,16 @@ private fun HomeTopNavigationOverlay(
     selectedOrientation: String?,
     isSearchExpanded: Boolean,
     isRandomSort: Boolean,
+    hasUpdateAvailable: Boolean,
+    authState: AuthState,
     categories: List<String>,
     selectedCategories: Set<String>,
     onSelectOrientation: (String?) -> Unit,
     onToggleSearch: () -> Unit,
     onToggleRandomSort: () -> Unit,
     onReshuffleRandomSort: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onCategoryClick: (String) -> Unit,
     onAllCategoriesClick: () -> Unit,
     onHeightChanged: (Int) -> Unit,
@@ -435,7 +449,7 @@ private fun HomeTopNavigationOverlay(
     LaunchedEffect(isOverHero) {
         solidBackdropAnim.animateTo(
             targetValue = if (isOverHero) 0f else 1f,
-            animationSpec = tween(durationMillis = 200, easing = WallEase)
+            animationSpec = tween(durationMillis = 260, easing = WallMotion.MoveEase)
         )
     }
 
@@ -516,31 +530,13 @@ private fun HomeTopNavigationOverlay(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 6.dp)
             ) {
+                val topIconSize = if (isWide) 40.dp else 38.dp
                 WallCircleIconButton(
-                    icon = if (isSearchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                    contentDescription = if (isSearchExpanded) "Close search" else "Search wallpapers",
-                    containerColor = when {
-                        isSearchExpanded -> tokens.accent
-                        isOverHero -> HeroFrostedBg
-                        else -> tokens.card
-                    },
-                    iconTint = when {
-                        isSearchExpanded -> tokens.onAccent
-                        isOverHero -> Color.White
-                        else -> tokens.textPrimary
-                    },
-                    borderColor = when {
-                        isSearchExpanded -> tokens.accent
-                        isOverHero -> HeroFrostedBorder
-                        else -> tokens.border
-                    },
-                    onClick = onToggleSearch
-                )
-                WallCircleIconButton(
-                    icon = Icons.Outlined.Casino,
+                    icon = WallIcons.Dice,
                     contentDescription = if (isRandomSort) "Shuffle sort active (tap for default order)" else "Shuffle wallpaper order",
+                    size = topIconSize,
                     containerColor = when {
                         isRandomSort && isOverHero -> HeroSelectedBg
                         isRandomSort -> tokens.accent
@@ -568,6 +564,31 @@ private fun HomeTopNavigationOverlay(
                         onReshuffleRandomSort()
                     }
                 )
+                Box(contentAlignment = Alignment.TopEnd) {
+                    WallCircleIconButton(
+                        icon = WallIcons.SettingsOutlined,
+                        contentDescription = "Settings",
+                        size = topIconSize,
+                        containerColor = if (isOverHero) HeroFrostedBg else tokens.card,
+                        iconTint = if (isOverHero) Color.White else tokens.textPrimary,
+                        borderColor = if (isOverHero) HeroFrostedBorder else tokens.border,
+                        onClick = onOpenSettings
+                    )
+                    if (hasUpdateAvailable) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(tokens.accent)
+                        )
+                    }
+                }
+                HomeProfileIconButton(
+                    authState = authState,
+                    isOverHero = isOverHero,
+                    onClick = onOpenProfile
+                )
             }
         }
 
@@ -586,6 +607,68 @@ private fun HomeTopNavigationOverlay(
 }
 
 @Composable
+private fun HomeProfileIconButton(
+    authState: AuthState,
+    isOverHero: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "home_profile_press"
+    )
+    val signedInUser = (authState as? AuthState.SignedIn)?.snapshot?.user
+    val avatarUrl = signedInUser?.imageUrl?.takeIf { it.isNotBlank() }
+
+    Surface(
+        shape = CircleShape,
+        color = if (isOverHero) HeroFrostedBg else tokens.card,
+        border = BorderStroke(1.dp, if (isOverHero) HeroFrostedBorder else tokens.border),
+        modifier = Modifier
+            .size(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (avatarUrl != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(avatarUrl)
+                        .size(108, 108)
+                        .precision(Precision.INEXACT)
+                        .crossfade(140)
+                        .build(),
+                    contentDescription = signedInUser.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = "Profile",
+                    tint = if (isOverHero) Color.White else tokens.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeWallpaperGrid(
     gridState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
     columns: Int,
@@ -598,6 +681,7 @@ private fun HomeWallpaperGrid(
     isHeroVisibleState: State<Boolean>,
     wallpapers: List<Wallpaper>,
     viewModel: WallpaperViewModel,
+    onRefreshHero: () -> Unit,
     onWallpaperClick: (Wallpaper) -> Unit
 ) {
     val favoritesState = viewModel.favorites.collectAsState()
@@ -628,6 +712,7 @@ private fun HomeWallpaperGrid(
                     horizontalBleed = horizontalPadding,
                     isDesktopMode = isDesktopMode,
                     isHeroVisibleState = isHeroVisibleState,
+                    onRefreshHero = onRefreshHero,
                     onWallpaperClick = onWallpaperClick
                 )
             }
@@ -642,7 +727,12 @@ private fun HomeWallpaperGrid(
                 wallpaper = wallpaper,
                 favoritesState = favoritesState,
                 onFavoriteClick = onToggleFavorite,
-                onClick = onWallpaperClick
+                onClick = onWallpaperClick,
+                modifier = Modifier.animateItem(
+                    fadeInSpec = tween(durationMillis = 220, easing = WallEase),
+                    placementSpec = WallMotion.SpatialSpring,
+                    fadeOutSpec = tween(durationMillis = 140, easing = WallMotion.ExitEase)
+                )
             )
         }
     }
@@ -653,14 +743,16 @@ private fun HomeWallpaperGridItem(
     wallpaper: Wallpaper,
     favoritesState: State<Set<String>>,
     onFavoriteClick: (Wallpaper) -> Unit,
-    onClick: (Wallpaper) -> Unit
+    onClick: (Wallpaper) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isFavorite = favoritesState.value.contains(wallpaper.fileName)
     WallpaperCard(
         wallpaper = wallpaper,
         isFavorite = isFavorite,
         onFavoriteClick = onFavoriteClick,
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     )
 }
 
@@ -671,6 +763,7 @@ private fun AutoScrollHeroHeader(
     horizontalBleed: Dp,
     isDesktopMode: Boolean,
     isHeroVisibleState: State<Boolean>,
+    onRefreshHero: () -> Unit,
     onWallpaperClick: (Wallpaper) -> Unit
 ) {
     val context = LocalContext.current
@@ -682,12 +775,28 @@ private fun AutoScrollHeroHeader(
     val (heroDecodeWidth, heroDecodeHeight) = remember(density, config.screenWidthDp, heroHeight, isDesktopMode) {
         val screenWPx = with(density) { config.screenWidthDp.dp.roundToPx() }
         val heroHPx = with(density) { heroHeight.roundToPx() }
-        val w = screenWPx.coerceIn(480, if (isDesktopMode) 840 else 720)
-        val h = heroHPx.coerceIn(360, if (isDesktopMode) 540 else 860)
+        val maxW = when {
+            screenWPx >= 1600 -> if (isDesktopMode) 1440 else 1280
+            isDesktopMode -> 960
+            else -> 760
+        }
+        val maxH = when {
+            screenWPx >= 1600 -> if (isDesktopMode) 900 else 1080
+            isDesktopMode -> 600
+            else -> 900
+        }
+        val w = screenWPx.coerceIn(480, maxW)
+        val h = heroHPx.coerceIn(360, maxH)
         w to h
     }
 
-    LaunchedEffect(pagerState, wallpapers) {
+    LaunchedEffect(wallpapers) {
+        if (wallpapers.isNotEmpty() && pagerState.currentPage != 0 && !pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
+    LaunchedEffect(pagerState, wallpapers.size) {
         if (wallpapers.size <= 1) return@LaunchedEffect
         snapshotFlow { isHeroVisibleState.value }
             .distinctUntilChanged()
@@ -696,11 +805,18 @@ private fun AutoScrollHeroHeader(
                 while (true) {
                     delay(4200L)
                     if (!pagerState.isScrollInProgress && isHeroVisibleState.value) {
-                        val nextPage = (pagerState.currentPage + 1) % wallpapers.size
-                        pagerState.animateScrollToPage(
-                            page = nextPage,
-                            animationSpec = tween(durationMillis = 550, easing = WallEase)
-                        )
+                        if (pagerState.currentPage >= wallpapers.lastIndex) {
+                            pagerState.animateScrollToPage(
+                                page = 0,
+                                animationSpec = tween(durationMillis = 680, easing = WallMotion.MoveEase)
+                            )
+                            onRefreshHero()
+                        } else {
+                            pagerState.animateScrollToPage(
+                                page = pagerState.currentPage + 1,
+                                animationSpec = tween(durationMillis = 680, easing = WallMotion.MoveEase)
+                            )
+                        }
                     }
                 }
             }
@@ -730,12 +846,12 @@ private fun AutoScrollHeroHeader(
                     .data(cacheUrl)
                     .size(heroDecodeWidth, heroDecodeHeight)
                     .precision(Precision.INEXACT)
-                    .allowHardware(false)
                     .allowRgb565(true)
-                    .crossfade(false)
+                    .crossfade(200)
                     .build()
             }
             val handleHeroClick = remember(wallpaper, onWallpaperClick) { { onWallpaperClick(wallpaper) } }
+            val bgColor = tokens.bg
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -744,24 +860,28 @@ private fun AutoScrollHeroHeader(
                         indication = null,
                         onClick = handleHeroClick
                     )
-                    .drawWithCache {
-                        val fadeTop = size.height * 0.55f
-                        val bottomFade = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.64f to tokens.bg.copy(alpha = 0.72f),
-                            1.0f to tokens.bg,
-                            startY = fadeTop,
-                            endY = size.height
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = bottomFade,
-                                topLeft = Offset(0f, fadeTop),
-                                size = Size(size.width, size.height - fadeTop)
-                            )
+                    .then(
+                        remember(bgColor) {
+                            Modifier.drawWithCache {
+                                val fadeTop = size.height * 0.84f
+                                val bottomFade = Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.65f to bgColor.copy(alpha = 0.65f),
+                                    1.0f to bgColor,
+                                    startY = fadeTop,
+                                    endY = size.height
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = bottomFade,
+                                        topLeft = Offset(0f, fadeTop),
+                                        size = Size(size.width, size.height - fadeTop)
+                                    )
+                                }
+                            }
                         }
-                    }
+                    )
             ) {
                 AsyncImage(
                     model = request,
@@ -801,28 +921,38 @@ private fun HeroBottomOverlayBar(
         val dotsWidthDp = remember(pageCount) {
             if (pageCount <= 0) 0.dp else ((pageCount - 1) * 15 + 22).dp
         }
-        Canvas(
-            modifier = Modifier
-                .width(dotsWidthDp)
-                .height(4.dp)
+        Surface(
+            shape = RoundedCornerShape(WallRadius.pill),
+            color = HeroFrostedBg,
+            border = BorderStroke(1.dp, HeroFrostedBorder)
         ) {
-            val active = pagerState.currentPage
-            val gapPx = 5.dp.toPx()
-            val inactiveW = 10.dp.toPx()
-            val activeW = 22.dp.toPx()
-            val h = 3.5.dp.toPx()
-            val radius = CornerRadius(h * 0.5f, h * 0.5f)
-            val y = (size.height - h) * 0.5f
-            var x = 0f
-            for (i in 0 until pageCount) {
-                val w = if (i == active) activeW else inactiveW
-                drawRoundRect(
-                    color = if (i == active) Color.White else Color.White.copy(alpha = 0.36f),
-                    topLeft = Offset(x, y),
-                    size = Size(w, h),
-                    cornerRadius = radius
-                )
-                x += w + gapPx
+            Canvas(
+                modifier = Modifier
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .width(dotsWidthDp)
+                    .height(4.dp)
+            ) {
+                val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (pageCount - 1).coerceAtLeast(0).toFloat())
+                val gapPx = 5.dp.toPx()
+                val inactiveW = 10.dp.toPx()
+                val activeW = 22.dp.toPx()
+                val h = 3.5.dp.toPx()
+                val radius = CornerRadius(h * 0.5f, h * 0.5f)
+                val y = (size.height - h) * 0.5f
+                var x = 0f
+                for (i in 0 until pageCount) {
+                    val emphasis = (1f - kotlin.math.abs(position - i)).coerceIn(0f, 1f)
+                    val w = inactiveW + (activeW - inactiveW) * emphasis
+                    val dotAlpha = 0.36f + 0.64f * emphasis
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = dotAlpha),
+                        topLeft = Offset(x, y),
+                        size = Size(w, h),
+                        cornerRadius = radius
+                    )
+                    x += w + gapPx
+                }
             }
         }
 
@@ -862,41 +992,120 @@ private fun OrientationControlPill(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
+    val selectedIndex = when (selectedOrientation) {
+        "Mobile" -> 1
+        "Desktop" -> 2
+        else -> 0
+    }
+    val slideProgress = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = WallMotion.NavSpring,
+        label = "orient_pill_slide"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (overHero) Color(0x52000000) else tokens.card.copy(alpha = 0.94f),
+        animationSpec = WallMotion.ColorSpring,
+        label = "orient_container_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (overHero) Color(0x28FFFFFF) else tokens.borderStrong,
+        animationSpec = WallMotion.ColorSpring,
+        label = "orient_container_border"
+    )
+    val indicatorColor by animateColorAsState(
+        targetValue = if (overHero) Color(0x3DFFFFFF) else tokens.accent.copy(alpha = 0.22f),
+        animationSpec = WallMotion.ColorSpring,
+        label = "orient_indicator_bg"
+    )
+    val indicatorBorder by animateColorAsState(
+        targetValue = if (overHero) Color(0x52FFFFFF) else tokens.accent.copy(alpha = 0.42f),
+        animationSpec = WallMotion.ColorSpring,
+        label = "orient_indicator_border"
+    )
+
     Surface(
         shape = RoundedCornerShape(WallRadius.pill),
-        color = if (overHero) HeroFrostedBg else tokens.card,
-        border = BorderStroke(1.dp, if (overHero) HeroFrostedBorder else tokens.border),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
         modifier = modifier.height(40.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            OrientationSegmentItem(
-                selected = selectedOrientation == null,
-                label = "All",
-                icon = null,
-                contentDescription = "All orientations",
-                overHero = overHero,
-                onClick = { onSelect(null) }
-            )
-            OrientationSegmentItem(
-                selected = selectedOrientation == "Mobile",
-                label = if (compactIconsOnly) null else "Mobile",
-                icon = Icons.Outlined.StayCurrentPortrait,
-                contentDescription = "Mobile wallpapers",
-                overHero = overHero,
-                onClick = { onSelect("Mobile") }
-            )
-            OrientationSegmentItem(
-                selected = selectedOrientation == "Desktop",
-                label = if (compactIconsOnly) null else "Desktop",
-                icon = Icons.Outlined.DesktopWindows,
-                contentDescription = "Desktop wallpapers",
-                overHero = overHero,
-                onClick = { onSelect("Desktop") }
-            )
+        Layout(
+            modifier = Modifier.padding(4.dp),
+            content = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(WallRadius.pill))
+                        .background(indicatorColor)
+                        .then(
+                            Modifier.drawWithCache {
+                                val stroke = 1.dp.toPx()
+                                onDrawBehind {
+                                    drawRoundRect(
+                                        color = indicatorBorder,
+                                        cornerRadius = CornerRadius(size.height * 0.5f, size.height * 0.5f),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+                                    )
+                                }
+                            }
+                        )
+                )
+                OrientationSegmentItem(
+                    selected = selectedIndex == 0,
+                    label = "All",
+                    icon = null,
+                    contentDescription = "All orientations",
+                    overHero = overHero,
+                    compactIconsOnly = compactIconsOnly,
+                    onClick = { onSelect(null) }
+                )
+                OrientationSegmentItem(
+                    selected = selectedIndex == 1,
+                    label = if (compactIconsOnly) null else "Mobile",
+                    icon = WallIcons.Phone,
+                    contentDescription = "Mobile wallpapers",
+                    overHero = overHero,
+                    compactIconsOnly = compactIconsOnly,
+                    onClick = { onSelect("Mobile") }
+                )
+                OrientationSegmentItem(
+                    selected = selectedIndex == 2,
+                    label = if (compactIconsOnly) null else "Desktop",
+                    icon = WallIcons.Monitor,
+                    contentDescription = "Desktop wallpapers",
+                    overHero = overHero,
+                    compactIconsOnly = compactIconsOnly,
+                    onClick = { onSelect("Desktop") }
+                )
+            }
+        ) { measurables, constraints ->
+            val gapPx = 2.dp.roundToPx()
+            val hPx = constraints.maxHeight
+            val childLoose = Constraints(minHeight = hPx, maxHeight = hPx)
+            val segPlaceables = (1..3).map { i -> measurables[i].measure(childLoose) }
+            val segWidths = IntArray(3) { segPlaceables[it].width }
+            val segOffsets = IntArray(3)
+            var x = 0
+            for (i in 0..2) {
+                segOffsets[i] = x
+                x += segWidths[i] + if (i < 2) gapPx else 0
+            }
+
+            val p = slideProgress.value.coerceIn(0f, 2f)
+            val lo = p.toInt().coerceIn(0, 2)
+            val hi = (lo + 1).coerceIn(0, 2)
+            val t = p - lo
+            val indX = (segOffsets[lo] + (segOffsets[hi] - segOffsets[lo]) * t).roundToInt()
+            val indW = (segWidths[lo] + (segWidths[hi] - segWidths[lo]) * t).roundToInt().coerceAtLeast(1)
+
+            val indicatorPlaceable = measurables[0].measure(Constraints.fixed(indW, hPx))
+            layout(x, hPx) {
+                indicatorPlaceable.placeRelative(indX, 0)
+                for (i in 0..2) {
+                    segPlaceables[i].placeRelative(segOffsets[i], 0)
+                }
+            }
         }
     }
 }
@@ -908,40 +1117,58 @@ private fun OrientationSegmentItem(
     icon: ImageVector?,
     contentDescription: String,
     overHero: Boolean,
+    compactIconsOnly: Boolean,
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
-    val activeBg = if (overHero) HeroSelectedBg else tokens.accent
-    val activeFg = if (overHero) HeroSelectedFg else tokens.onAccent
-    val inactiveFg = if (overHero) Color.White.copy(alpha = 0.84f) else tokens.textSecondary
+    val activeFg = if (overHero) Color.White else tokens.accent
+    val inactiveFg = if (overHero) Color.White.copy(alpha = 0.72f) else tokens.textSecondary
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) activeFg else inactiveFg,
+        animationSpec = WallMotion.ColorSpring,
+        label = "orient_fg"
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = WallMotion.PressSpring,
+        label = "orient_press"
+    )
 
-    Box(
+    Row(
         modifier = Modifier
-            .height(34.dp)
+            .height(32.dp)
+            .defaultMinSize(minWidth = if (compactIconsOnly) 38.dp else 68.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(WallRadius.pill))
-            .background(if (selected) activeBg else Color.Transparent)
             .clickable(
-                interactionSource = null,
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (label == null) 11.dp else 13.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = if (label == null) 10.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
     ) {
-        if (icon != null && label == null) {
+        if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (selected) activeFg else inactiveFg,
-                modifier = Modifier.size(17.dp)
+                tint = fgColor,
+                modifier = Modifier.size(15.dp)
             )
-        } else if (label != null) {
+        }
+        if (label != null) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = FontWeight.Medium
                 ),
-                color = if (selected) activeFg else inactiveFg,
+                color = fgColor,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
