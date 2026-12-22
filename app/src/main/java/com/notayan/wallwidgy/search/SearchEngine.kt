@@ -23,8 +23,13 @@ class SearchEngine private constructor(private val embedder: TextEmbedder) {
                 } else {
                     null
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError || t is ThreadDeath) throw t
+                com.notayan.wallwidgy.diagnostics.CrashReporter.recordNonFatal(
+                    "SearchEngine",
+                    t,
+                    "Text embedding inference failed"
+                )
                 null
             }
         }
@@ -34,8 +39,13 @@ class SearchEngine private constructor(private val embedder: TextEmbedder) {
         synchronized(lock) {
             try {
                 embedder.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError || t is ThreadDeath) throw t
+                com.notayan.wallwidgy.diagnostics.CrashReporter.recordNonFatal(
+                    "SearchEngine",
+                    t,
+                    "Closing embedder failed"
+                )
             }
         }
     }
@@ -53,8 +63,13 @@ class SearchEngine private constructor(private val embedder: TextEmbedder) {
                     .build()
                 val embedder = TextEmbedder.createFromOptions(context, options)
                 SearchEngine(embedder)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError || t is ThreadDeath) throw t
+                com.notayan.wallwidgy.diagnostics.CrashReporter.recordNonFatal(
+                    "SearchEngine",
+                    t,
+                    "Failed to initialize MediaPipe TextEmbedder"
+                )
                 null
             }
         }

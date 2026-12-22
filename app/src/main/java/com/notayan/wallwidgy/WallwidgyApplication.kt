@@ -15,6 +15,7 @@ class WallwidgyApplication : Application(), Configuration.Provider, ImageLoaderF
 
     override fun onCreate() {
         super.onCreate()
+        com.notayan.wallwidgy.diagnostics.CrashReporter.install(this)
         NetworkModule.init(this)
     }
 

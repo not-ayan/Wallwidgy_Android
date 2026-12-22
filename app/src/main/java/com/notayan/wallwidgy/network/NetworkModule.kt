@@ -4,11 +4,14 @@ import android.content.Context
 import android.util.Log
 import com.notayan.wallwidgy.data.Wallpaper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.ListSerializer
@@ -218,10 +221,18 @@ object NetworkModule {
         }
     }
 
+    private val connectionCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun evictConnectionsAsync() {
+        connectionCleanupScope.launch {
+            runCatching { sharedConnectionPool.evictAll() }
+        }
+    }
+
     fun setDohMode(mode: DohMode) {
         if (DohProxyController.getMode() != mode) {
             DohProxyController.setMode(mode)
-            sharedConnectionPool.evictAll()
+            evictConnectionsAsync()
         }
         appContext?.let { ctx ->
             runCatching {
@@ -235,7 +246,7 @@ object NetworkModule {
 
     fun resetDohSessionFallback() {
         DohProxyController.resetSessionFallback()
-        sharedConnectionPool.evictAll()
+        evictConnectionsAsync()
     }
 
     suspend fun testCloudflareDoh(): Result<Long> = withContext(Dispatchers.IO) {

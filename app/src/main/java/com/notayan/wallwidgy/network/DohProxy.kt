@@ -193,6 +193,8 @@ internal object DohNetworkPolicy {
     private fun isKnownPublicCdnOrGithubHost(hostname: String): Boolean {
         val lower = hostname.lowercase(Locale.US)
         return isGithubHost(lower) ||
+            lower == "wallwidgy.app" ||
+            lower.endsWith(".wallwidgy.app") ||
             lower == "cdn.jsdelivr.net" ||
             lower.endsWith(".jsdelivr.net") ||
             lower.endsWith(".googleapis.com")

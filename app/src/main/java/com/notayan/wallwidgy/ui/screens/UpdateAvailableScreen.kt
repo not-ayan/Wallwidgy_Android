@@ -3,7 +3,10 @@ package com.notayan.wallwidgy.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,12 +38,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -99,7 +104,20 @@ fun UpdateAvailableScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(onBack = onDismiss)
+    val predictiveBackProgress = remember { Animatable(0f) }
+    var predictiveBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+
+    PredictiveBackHandler(enabled = true) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveBackEdge = backEvent.swipeEdge
+                predictiveBackProgress.snapTo(backEvent.progress)
+            }
+            onDismiss()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            predictiveBackProgress.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+        }
+    }
 
     val info = (updateState as? UpdateState.UpdateAvailable) ?: latestInfo
     val currentVersion = remember(info) {
@@ -130,7 +148,22 @@ fun UpdateAvailableScreen(
     }
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = predictiveBackProgress.value.coerceIn(0f, 1f)
+                if (p > 0f) {
+                    val s = 1f - 0.11f * p
+                    scaleX = s
+                    scaleY = s
+                    val dir = if (predictiveBackEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    translationX = dir * 24.dp.toPx() * p
+                }
+            }
+            .let { mod ->
+                val p = predictiveBackProgress.value
+                if (p > 0f) mod.clip(RoundedCornerShape((28f * p).dp)) else mod
+            },
         color = tokens.bg
     ) {
         Box(

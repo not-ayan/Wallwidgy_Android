@@ -1,22 +1,59 @@
 # Add project specific R8 rules here.
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
 # Serialization models & companion serializers used by Retrofit + kotlinx.serialization
 -keep,includedescriptorclasses class com.notayan.wallwidgy.data.** { *; }
+-keep,includedescriptorclasses class com.notayan.wallwidgy.auth.** { *; }
 -keep,includedescriptorclasses class com.notayan.wallwidgy.network.GitHubRelease** { *; }
 -keep,includedescriptorclasses class com.notayan.wallwidgy.network.GitHubAsset** { *; }
 -keepclassmembers class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers class *$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class * { *; }
 
 # Retrofit service interface (preserve suspend Continuation generic signatures cleanly)
 -keep,includedescriptorclasses interface com.notayan.wallwidgy.network.WallpaperApi { *; }
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
 
-# Keep MediaPipe JNI entrypoints cleanly
+# Preserve JNI native methods and their class/descriptor names
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+
+# Keep MediaPipe JNI, Flogger stack-walker, and Protobuf JavaLite reflection entrypoints
 -keep class com.google.mediapipe.** { *; }
+-keep class com.google.common.flogger.** { *; }
+-keep class com.google.protobuf.GeneratedMessageLite { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+-keep class com.google.protobuf.ExtensionRegistryLite { *; }
+-keep class * extends com.google.protobuf.ExtensionRegistryLite { *; }
 -dontwarn com.google.mediapipe.**
+-dontwarn com.google.common.flogger.**
+-dontwarn com.google.protobuf.**
 -dontwarn javax.annotation.**
 -dontwarn org.codehaus.mojo.**
 -dontwarn com.google.errorprone.annotations.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn sun.misc.Unsafe
+
+# Keep WorkManager / Room database, DAOs, and worker classes instantiated via reflection in R8 release builds
+-keep class androidx.room.RoomDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.model.*_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class androidx.work.impl.workers.** { *; }
+-keep class com.notayan.wallwidgy.worker.** { *; }
