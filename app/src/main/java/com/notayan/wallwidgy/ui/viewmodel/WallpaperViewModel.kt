@@ -136,6 +136,11 @@ sealed class ModelState {
     data class Error(val message: String) : ModelState()
 }
 
+data class TagFilterOrigin(
+    val fileName: String,
+    val fromFavorites: Boolean
+)
+
 class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) : ViewModel() {
     private val _uiState = MutableStateFlow<UiState>(UiState.Loading)
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -156,6 +161,9 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _tagFilterOrigin = MutableStateFlow<TagFilterOrigin?>(null)
+    val tagFilterOrigin: StateFlow<TagFilterOrigin?> = _tagFilterOrigin.asStateFlow()
 
     private val _selectedCategories = MutableStateFlow<Set<String>>(emptySet())
     val selectedCategories: StateFlow<Set<String>> = _selectedCategories.asStateFlow()
@@ -830,7 +838,23 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         if (_searchQuery.value != query) {
             scrollPositions.clear()
         }
+        _tagFilterOrigin.value = null
         _searchQuery.value = query
+    }
+
+    fun openTagFromWallpaper(tag: String, fileName: String, fromFavorites: Boolean) {
+        if (_searchQuery.value != tag) {
+            scrollPositions.clear()
+        }
+        _tagFilterOrigin.value = TagFilterOrigin(fileName = fileName, fromFavorites = fromFavorites)
+        _searchQuery.value = tag
+        clearCategories()
+    }
+
+    fun consumeTagFilterOrigin(): TagFilterOrigin? {
+        val origin = _tagFilterOrigin.value
+        _tagFilterOrigin.value = null
+        return origin
     }
 
     fun toggleCategory(category: String) {

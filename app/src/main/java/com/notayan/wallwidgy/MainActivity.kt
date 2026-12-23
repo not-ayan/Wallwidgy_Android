@@ -451,7 +451,11 @@ class MainActivity : ComponentActivity() {
                                                     onToggleSearch = { isSearchExpanded = !isSearchExpanded },
                                                     onOpenSettings = openSettings,
                                                     onOpenProfile = openProfile,
-                                                    onWallpaperClick = openDetail
+                                                    onWallpaperClick = openDetail,
+                                                    onReturnToWallpaper = { fileName, fromFavorites ->
+                                                        val encodedFileName = Uri.encode(fileName)
+                                                        navController.navigate("detail/$encodedFileName?fromFavorites=$fromFavorites")
+                                                    }
                                                 )
                                             }
                                         }

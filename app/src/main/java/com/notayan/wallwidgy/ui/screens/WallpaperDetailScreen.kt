@@ -595,8 +595,11 @@ fun WallpaperDetailScreen(
                                     similarWallpapers = similarWallpapers,
                                     onToggleAllTags = { showAllTags = !showAllTags },
                                     onTagClick = { tag ->
-                                        viewModel.setSearchQuery(tag)
-                                        viewModel.clearCategories()
+                                        viewModel.openTagFromWallpaper(
+                                            tag = tag,
+                                            fileName = currentWallpaper.fileName,
+                                            fromFavorites = fromFavorites
+                                        )
                                         onBack()
                                     },
                                     onNavigateToWallpaper = onNavigateToWallpaper
@@ -1065,8 +1068,11 @@ fun WallpaperDetailScreen(
                                     similarWallpapers = similarWallpapers,
                                     onToggleAllTags = { showAllTags = !showAllTags },
                                     onTagClick = { tag ->
-                                        viewModel.setSearchQuery(tag)
-                                        viewModel.clearCategories()
+                                        viewModel.openTagFromWallpaper(
+                                            tag = tag,
+                                            fileName = currentWallpaper.fileName,
+                                            fromFavorites = fromFavorites
+                                        )
                                         onBack()
                                     },
                                     onNavigateToWallpaper = onNavigateToWallpaper,

@@ -145,7 +145,8 @@ fun HomeScreen(
     onToggleSearch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
-    onWallpaperClick: (Wallpaper) -> Unit
+    onWallpaperClick: (Wallpaper) -> Unit,
+    onReturnToWallpaper: (fileName: String, fromFavorites: Boolean) -> Unit = { _, _ -> }
 ) {
     val layout = rememberWallLayout()
     val scope = rememberCoroutineScope()
@@ -158,6 +159,7 @@ fun HomeScreen(
     val selectedCategories by viewModel.selectedCategories.collectAsState()
     val selectedOrientation by viewModel.selectedOrientation.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val tagFilterOrigin by viewModel.tagFilterOrigin.collectAsState()
     val isRandomSort by viewModel.isRandomSort.collectAsState()
     val heroHeaderEnabled by viewModel.heroHeaderEnabled.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -208,7 +210,11 @@ fun HomeScreen(
     BackHandler(enabled = backEnabled && !isSearchExpanded) {
         when {
             searchQuery.isNotBlank() -> {
+                val origin = viewModel.consumeTagFilterOrigin()
                 viewModel.setSearchQuery("")
+                if (origin != null) {
+                    onReturnToWallpaper(origin.fileName, origin.fromFavorites)
+                }
             }
             selectedCategories.isNotEmpty() -> {
                 viewModel.clearCategories()
@@ -406,6 +412,13 @@ fun HomeScreen(
             selectedCategories = selectedCategories,
             searchQuery = searchQuery,
             resultCount = filteredWallpapers.size,
+            onBackFromSearch = {
+                val origin = viewModel.consumeTagFilterOrigin()
+                viewModel.setSearchQuery("")
+                if (origin != null) {
+                    onReturnToWallpaper(origin.fileName, origin.fromFavorites)
+                }
+            },
             onClearSearch = { viewModel.setSearchQuery("") },
             onSelectOrientation = viewModel::setOrientation,
             onToggleSearch = onToggleSearch,
@@ -446,6 +459,7 @@ private fun HomeTopNavigationOverlay(
     selectedCategories: Set<String>,
     searchQuery: String,
     resultCount: Int,
+    onBackFromSearch: () -> Unit,
     onClearSearch: () -> Unit,
     onSelectOrientation: (String?) -> Unit,
     onToggleSearch: () -> Unit,
@@ -632,6 +646,7 @@ private fun HomeTopNavigationOverlay(
                 resultCount = resultCount,
                 overHero = isOverHero,
                 horizontalPadding = horizontalPadding,
+                onBack = onBackFromSearch,
                 onClear = onClearSearch
             )
         }
@@ -644,6 +659,7 @@ private fun ActiveTagFilterBanner(
     resultCount: Int,
     overHero: Boolean,
     horizontalPadding: Dp,
+    onBack: () -> Unit,
     onClear: () -> Unit
 ) {
     val tokens = WallTheme.tokens
@@ -676,7 +692,7 @@ private fun ActiveTagFilterBanner(
                     .size(32.dp)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClear()
+                        onBack()
                     }
             ) {
                 Box(contentAlignment = Alignment.Center) {
