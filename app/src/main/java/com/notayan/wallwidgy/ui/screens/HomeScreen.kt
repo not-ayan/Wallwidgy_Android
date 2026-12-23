@@ -1,12 +1,17 @@
 package com.notayan.wallwidgy.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -42,6 +47,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -185,12 +191,14 @@ fun HomeScreen(
     }
 
     val backEnabled by remember(
+        searchQuery,
         selectedCategories,
         selectedOrientation,
         isRandomSort
     ) {
         derivedStateOf {
-            selectedCategories.isNotEmpty() ||
+            searchQuery.isNotBlank() ||
+                selectedCategories.isNotEmpty() ||
                 selectedOrientation != null ||
                 isRandomSort ||
                 canBackScrollToTopState.value
@@ -199,6 +207,9 @@ fun HomeScreen(
 
     BackHandler(enabled = backEnabled && !isSearchExpanded) {
         when {
+            searchQuery.isNotBlank() -> {
+                viewModel.setSearchQuery("")
+            }
             selectedCategories.isNotEmpty() -> {
                 viewModel.clearCategories()
             }
@@ -393,6 +404,9 @@ fun HomeScreen(
             authState = authState,
             categories = categories,
             selectedCategories = selectedCategories,
+            searchQuery = searchQuery,
+            resultCount = filteredWallpapers.size,
+            onClearSearch = { viewModel.setSearchQuery("") },
             onSelectOrientation = viewModel::setOrientation,
             onToggleSearch = onToggleSearch,
             onToggleRandomSort = viewModel::toggleRandomSort,
@@ -430,6 +444,9 @@ private fun HomeTopNavigationOverlay(
     authState: AuthState,
     categories: List<String>,
     selectedCategories: Set<String>,
+    searchQuery: String,
+    resultCount: Int,
+    onClearSearch: () -> Unit,
     onSelectOrientation: (String?) -> Unit,
     onToggleSearch: () -> Unit,
     onToggleRandomSort: () -> Unit,
@@ -601,8 +618,117 @@ private fun HomeTopNavigationOverlay(
                 onAllClick = onAllCategoriesClick,
                 horizontalPadding = horizontalPadding,
                 overHero = isOverHero,
-                modifier = Modifier.padding(bottom = 10.dp)
+                modifier = Modifier.padding(bottom = if (searchQuery.isNotBlank()) 8.dp else 10.dp)
             )
+        }
+
+        AnimatedVisibility(
+            visible = searchQuery.isNotBlank(),
+            enter = expandVertically(tween(200, easing = WallMotion.MoveEase)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180, easing = WallMotion.MoveEase)) + fadeOut(tween(140))
+        ) {
+            ActiveTagFilterBanner(
+                query = searchQuery.trim(),
+                resultCount = resultCount,
+                overHero = isOverHero,
+                horizontalPadding = horizontalPadding,
+                onClear = onClearSearch
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveTagFilterBanner(
+    query: String,
+    resultCount: Int,
+    overHero: Boolean,
+    horizontalPadding: Dp,
+    onClear: () -> Unit
+) {
+    val tokens = WallTheme.tokens
+    val haptic = LocalHapticFeedback.current
+    val countLabel = if (resultCount == 1) "1 wallpaper" else "$resultCount wallpapers"
+
+    Surface(
+        shape = CircleShape,
+        color = if (overHero) HeroFrostedBg else tokens.card,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (overHero) HeroFrostedBorder else tokens.border
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding)
+            .padding(bottom = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (overHero) Color.White.copy(alpha = 0.14f) else tokens.control,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClear()
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back to all wallpapers",
+                        tint = if (overHero) Color.White else tokens.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "#$query",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (overHero) Color.White else tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = "· $countLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (overHero) Color.White.copy(alpha = 0.78f) else tokens.textSecondary,
+                    maxLines = 1
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color.Transparent,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClear()
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Clear tag filter",
+                        tint = if (overHero) Color.White.copy(alpha = 0.85f) else tokens.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
