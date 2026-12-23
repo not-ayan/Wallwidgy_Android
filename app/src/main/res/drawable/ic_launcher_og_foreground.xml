@@ -6,8 +6,8 @@
   <group
       android:pivotX="53"
       android:pivotY="50"
-      android:scaleX="0.68"
-      android:scaleY="0.68"
+      android:scaleX="0.62"
+      android:scaleY="0.62"
       android:translateX="1"
       android:translateY="4">
     <path

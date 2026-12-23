@@ -1488,9 +1488,9 @@ private fun AppIconSwitcherBlock(context: Context) {
             )
         }
 
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AppIconOption.entries.forEach { option ->
                 val isSelected = selectedIcon == option
@@ -1502,7 +1502,7 @@ private fun AppIconSwitcherBlock(context: Context) {
                         color = if (isSelected) tokens.accent else tokens.border
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(WallRadius.control))
                         .clickable {
                             if (selectedIcon != option) {
@@ -1519,7 +1519,7 @@ private fun AppIconSwitcherBlock(context: Context) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -1538,6 +1538,18 @@ private fun AppIconSwitcherBlock(context: Context) {
                                     )
                                     Image(
                                         painter = painterResource(id = R.drawable.ic_launcher_og_foreground),
+                                        contentDescription = option.label,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                AppIconOption.Winter -> {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_winter_background),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_winter_foreground),
                                         contentDescription = option.label,
                                         modifier = Modifier.fillMaxSize()
                                     )

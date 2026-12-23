@@ -216,7 +216,7 @@ fun OpeningMotionOverlay(
     val activeIcon = remember { AppIconManager.getCurrentIcon(context) }
 
     when (activeIcon) {
-        AppIconOption.Og -> OgSmileOpeningOverlay(
+        AppIconOption.Og, AppIconOption.Winter -> OgSmileOpeningOverlay(
             backgroundColor = backgroundColor,
             accentColor = accentColor,
             onPrepareHome = onPrepareHome,
