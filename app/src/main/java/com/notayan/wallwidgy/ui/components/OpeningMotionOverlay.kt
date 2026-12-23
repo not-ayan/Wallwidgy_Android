@@ -15,11 +15,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -32,9 +38,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.notayan.wallwidgy.ui.theme.AppIconManager
+import com.notayan.wallwidgy.ui.theme.AppIconOption
 import com.notayan.wallwidgy.ui.theme.Aspekta
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 
 private const val INTRO_DURATION_MS = 1750
 private const val HOME_PREPARE_MS = 1480f
@@ -43,6 +54,32 @@ private val EaseOutBack = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 private val EaseOutQuint = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val EaseInOutCubic = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val EaseInQuart = CubicBezierEasing(0.5f, 0f, 0.75f, 0f)
+private val EaseInSmooth = CubicBezierEasing(0.6f, 0f, 0.85f, 0.25f)
+
+private class OgSplashAssets {
+    // Exact finalized Relaxed Grounded Exit path from branding/wallwidgy-og.svg (108x108 space)
+    val ogWPath: Path = PathParser().parsePathString(
+        "M28.5,40.5 C16.5,49 17,70.5 31,72.8 C45,75 54.5,60.5 52.5,50.5 " +
+            "C51,43.2 43.5,44 44.5,53.5 C45.8,64.5 53,73.2 65,72.2 " +
+            "C78.5,71 84.5,51 81.5,34.5 C79.5,23.8 68.8,25.2 69.8,40 " +
+            "C70.8,54.5 75.5,72.5 88.5,71"
+    ).toPath()
+
+    // Smile arc positioned identically beneath the eyes in 108x108 space
+    val smilePath: Path = PathParser().parsePathString(
+        "M32,57 C41.5,70.5 66.5,70.5 76,55"
+    ).toPath()
+
+    val ogMeasure = PathMeasure().apply { setPath(ogWPath, false) }
+    val ogLength: Float = ogMeasure.length
+
+    val smileMeasure = PathMeasure().apply { setPath(smilePath, false) }
+    val smileLength: Float = smileMeasure.length
+
+    // Reusable segment paths — zero per-frame Path allocations
+    val smileSeg = Path()
+    val ogSeg = Path()
+}
 
 private class LauncherIconAssets {
     val rim: Path = PathParser().parsePathString(
@@ -110,7 +147,6 @@ private class LauncherIconAssets {
             "C46.89,107.87 47.84,108.94 49.09,109.03 Z"
     ).toPath()
 
-    // Cached gradient shaders — allocated ONCE for the lifetime of the overlay (zero per-frame shader creation)
     val unitAuraBrush = Brush.radialGradient(
         0.0f to Color(0xFF3B82F6),
         0.55f to Color(0xFF1D4ED8).copy(alpha = 0.42f),
@@ -164,11 +200,266 @@ private fun prog(tMs: Float, startMs: Float, endMs: Float): Float {
 private fun lerpf(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 /**
- * Zero-recomposition opening motion overlay: reads [timeMs.value] exclusively inside Canvas draw
- * and Modifier.graphicsLayer phases so every frame runs on RenderThread without recomposing or relayouting.
+ * Zero-recomposition opening motion overlay: automatically matches the active launcher icon.
+ * - [AppIconOption.Og] (default): Elisa-inspired Smile → wink → tilt → bi-directional OG `w` write-on.
+ * - [AppIconOption.Neo]: Tilted card mascot splash with animated waves and blinking eyes.
  */
 @Composable
 fun OpeningMotionOverlay(
+    backgroundColor: Color,
+    wordmarkColor: Color,
+    accentColor: Color,
+    onPrepareHome: () -> Unit,
+    onFinished: () -> Unit
+) {
+    val context = LocalContext.current
+    val activeIcon = remember { AppIconManager.getCurrentIcon(context) }
+
+    when (activeIcon) {
+        AppIconOption.Og -> OgSmileOpeningOverlay(
+            backgroundColor = backgroundColor,
+            accentColor = accentColor,
+            onPrepareHome = onPrepareHome,
+            onFinished = onFinished
+        )
+        AppIconOption.Neo -> NeoCardOpeningOverlay(
+            backgroundColor = backgroundColor,
+            wordmarkColor = wordmarkColor,
+            onPrepareHome = onPrepareHome,
+            onFinished = onFinished
+        )
+    }
+}
+
+@Composable
+private fun OgSmileOpeningOverlay(
+    backgroundColor: Color,
+    accentColor: Color,
+    onPrepareHome: () -> Unit,
+    onFinished: () -> Unit
+) {
+    val context = LocalContext.current
+    val assets = remember { OgSplashAssets() }
+    val timeMs = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        val animScale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+
+        if (animScale <= 0f) {
+            onPrepareHome()
+            onFinished()
+            return@LaunchedEffect
+        }
+
+        var preparedHome = false
+        timeMs.animateTo(
+            targetValue = INTRO_DURATION_MS.toFloat(),
+            animationSpec = tween(durationMillis = INTRO_DURATION_MS, easing = LinearEasing)
+        ) {
+            if (!preparedHome && value >= HOME_PREPARE_MS) {
+                preparedHome = true
+                onPrepareHome()
+            }
+        }
+        if (!preparedHome) onPrepareHome()
+        delay(16L)
+        onFinished()
+    }
+
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (timeMs.value < HOME_PREPARE_MS) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+    ) {
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = timeMs.value
+
+            val backdropAlpha = 1f - EaseInOutCubic.transform(prog(t, 1450f, 1745f))
+            if (backdropAlpha > 0.005f) {
+                drawRect(color = backgroundColor.copy(alpha = backdropAlpha))
+            }
+
+            val exitAlpha = 1f - EaseInQuart.transform(prog(t, 1420f, 1700f))
+            if (exitAlpha <= 0.005f) return@Canvas
+
+            val targetMarkSize = min(size.width * 0.42f, 168.dp.toPx())
+            val unitScale = targetMarkSize / 108f
+
+            val settleProg = prog(t, 1340f, 1560f)
+            val settleScale = 1f + if (settleProg > 0f && settleProg < 1f) {
+                sin(PI.toFloat() * settleProg) * 0.03f
+            } else {
+                0f
+            }
+            val exitScale = lerpf(1.0f, 0.90f, EaseInQuart.transform(prog(t, 1420f, 1700f)))
+
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+
+            translate(left = cx - 54f, top = cy - 54f) {
+                scale(
+                    scaleX = unitScale * settleScale * exitScale,
+                    scaleY = unitScale * settleScale * exitScale,
+                    pivot = Offset(54f, 54f)
+                ) {
+                    // 1) Smile draws outward from bottom-center dot -> softens -> tilts -> hands off cleanly
+                    val sDraw = EaseOutQuint.transform(prog(t, 140f, 400f))
+                    val sStart = lerpf(0.5f, 0.0f, sDraw)
+                    val sEnd = lerpf(0.5f, 1.0f, sDraw)
+
+                    val dimDown = EaseInOutCubic.transform(prog(t, 340f, 470f))
+                    val dimUp = EaseInOutCubic.transform(prog(t, 640f, 770f))
+                    val baseSmileAlpha = lerpf(1.0f, 0.48f, dimDown * (1f - dimUp))
+
+                    val sRetract = EaseInSmooth.transform(prog(t, 870f, 995f))
+                    val smileFadeOut = 1f - EaseInSmooth.transform(prog(t, 945f, 1010f))
+                    val smileAlpha = if (t < 80f) {
+                        0f
+                    } else if (t < 140f) {
+                        prog(t, 80f, 140f)
+                    } else {
+                        baseSmileAlpha * smileFadeOut
+                    } * exitAlpha
+
+                    val tiltIn = EaseInOutCubic.transform(prog(t, 620f, 820f))
+                    val tiltOut = EaseInOutCubic.transform(prog(t, 860f, 980f))
+                    val tiltDeg = -10f * tiltIn * (1f - tiltOut)
+
+                    if (smileAlpha > 0.005f) {
+                        val a = if (t < 140f) 0.48f else if (t < 870f) sStart else lerpf(0f, 0.34f, sRetract)
+                        val b = if (t < 140f) 0.52f else if (t < 870f) sEnd else lerpf(1f, 0.66f, sRetract)
+                        assets.smileSeg.reset()
+                        assets.smileMeasure.getSegment(
+                            a * assets.smileLength,
+                            b * assets.smileLength,
+                            assets.smileSeg,
+                            true
+                        )
+                        rotate(degrees = if (abs(tiltDeg) > 0.05f) tiltDeg else 0f, pivot = Offset(54f, 64f)) {
+                            drawPath(
+                                path = assets.smileSeg,
+                                color = accentColor.copy(alpha = smileAlpha),
+                                style = Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                    }
+
+                    // 2) Two playful eyes: bloom -> cheeky right-eye wink -> lift & drop into loops
+                    val dotPop = EaseOutBack.transform(prog(t, 30f, 210f)).coerceAtLeast(0f)
+                    val baseEyeSize = 7.0f * dotPop
+
+                    val winkIn = EaseInOutCubic.transform(prog(t, 440f, 520f))
+                    val winkOut = EaseInOutCubic.transform(prog(t, 600f, 680f))
+                    val winkAmt = winkIn * (1f - winkOut)
+
+                    val lift = EaseInOutCubic.transform(prog(t, 630f, 820f))
+                    val drop = EaseInSmooth.transform(prog(t, 830f, 990f))
+
+                    // Left eye -> glides down into center loop stem
+                    val lx = lerpf(42.5f, 49.0f, drop)
+                    val ly = lerpf(43.5f, 45.0f, lift) + lerpf(0f, 14.0f, drop)
+                    val lw = lerpf(baseEyeSize, 4.6f, drop)
+                    val lh = lerpf(baseEyeSize, 4.6f + 6.5f * sin(PI.toFloat() * drop), drop)
+                    val lAlpha = prog(t, 30f, 100f) * (1f - EaseInSmooth.transform(prog(t, 920f, 995f))) * exitAlpha
+                    drawPill(
+                        cx = lx, cy = ly, w = lw, h = lh,
+                        color = accentColor.copy(alpha = lAlpha),
+                        rotationDeg = lerpf(0f, 10f, drop)
+                    )
+
+                    // Right eye -> winks, lifts high, stretches vertically into the tall right loop
+                    val rx = lerpf(65.5f, 67.5f, drop)
+                    val ry = lerpf(43.5f, 34.5f, lift) + lerpf(0f, 18.0f, drop)
+                    val rw = lerpf(lerpf(baseEyeSize, 12.2f, winkAmt), 4.8f, drop)
+                    val rh = lerpf(baseEyeSize, 2.9f, winkAmt) + 9.0f * sin(PI.toFloat() * drop)
+                    val rAlpha = prog(t, 45f, 115f) * (1f - EaseInSmooth.transform(prog(t, 930f, 1000f))) * exitAlpha
+                    drawPill(
+                        cx = rx, cy = ry, w = rw, h = rh,
+                        color = accentColor.copy(alpha = rAlpha),
+                        rotationDeg = lerpf(-6f * winkAmt, -8f, drop)
+                    )
+
+                    // 3) Finalized OG w bi-directional trim-path write-on (zero distortion, continuous handoff)
+                    if (t >= 955f) {
+                        val origin = 0.48f
+                        val pBack = EaseOutQuint.transform(prog(t, 965f, 1410f))
+                        val pFwd = EaseInOutCubic.transform(prog(t, 965f, 1445f))
+                        val wStart = lerpf(origin - 0.04f, 0.0f, pBack).coerceIn(0f, 1f)
+                        val wEnd = lerpf(origin + 0.06f, 1.0f, pFwd).coerceIn(0f, 1f)
+                        val wAlpha = prog(t, 955f, 995f) * exitAlpha
+
+                        if (wAlpha > 0.005f && wEnd > wStart) {
+                            assets.ogSeg.reset()
+                            assets.ogMeasure.getSegment(
+                                wStart * assets.ogLength,
+                                wEnd * assets.ogLength,
+                                assets.ogSeg,
+                                true
+                            )
+                            translate(left = 54f, top = 54f) {
+                                scale(scaleX = 0.86f, scaleY = 0.86f, pivot = Offset.Zero) {
+                                    translate(left = -53f, top = -50f) {
+                                        drawPath(
+                                            path = assets.ogSeg,
+                                            color = accentColor.copy(alpha = wAlpha),
+                                            style = Stroke(
+                                                width = 6.8f,
+                                                cap = StrokeCap.Round,
+                                                join = StrokeJoin.Round
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawPill(
+    cx: Float,
+    cy: Float,
+    w: Float,
+    h: Float,
+    color: Color,
+    rotationDeg: Float = 0f
+) {
+    if (color.alpha <= 0.005f || w <= 0.05f || h <= 0.05f) return
+    val r = min(w, h) * 0.5f
+    rotate(degrees = rotationDeg, pivot = Offset(cx, cy)) {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(cx - w * 0.5f, cy - h * 0.5f),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(r, r)
+        )
+    }
+}
+
+@Composable
+private fun NeoCardOpeningOverlay(
     backgroundColor: Color,
     wordmarkColor: Color,
     onPrepareHome: () -> Unit,
@@ -261,7 +552,6 @@ fun OpeningMotionOverlay(
             val cx = size.width / 2f
             val cy = size.height / 2f + cardLiftPx
 
-            // Cached radial cobalt aura scaled smoothly without allocating per-frame Shaders
             val auraIn = EaseOutQuint.transform(prog(t, 0f, 480f))
             val auraOut = 1f - EaseInOutCubic.transform(prog(t, 1360f, 1700f))
             val auraAlpha = lerpf(0.22f, 0.52f, auraIn) * auraOut
@@ -334,7 +624,6 @@ fun OpeningMotionOverlay(
             }
         }
 
-        // Pure GPU-driven wordmark fade in & out cleanly in place beneath the card
         Box(modifier = Modifier.fillMaxSize()) {
             Text(
                 text = "#wallwidgy",
@@ -373,7 +662,6 @@ private fun DrawScope.drawLauncherCard(
     drawPath(path = assets.rim, color = Color(0xFF48546D), alpha = cardAlpha)
     drawPath(path = assets.body, brush = assets.bezelBrush, alpha = cardAlpha)
 
-    // Single clipPath pass for screen waves and creature eyes
     clipPath(path = assets.screenClip) {
         drawPath(path = assets.sky, brush = assets.skyBrush, alpha = cardAlpha)
 

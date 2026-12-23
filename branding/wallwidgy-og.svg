@@ -1,0 +1,11 @@
+<svg width="1024" height="1024" viewBox="0 0 108 108" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="108" height="108" rx="24" fill="#101010"/>
+  <g transform="translate(54 54) scale(0.68) translate(-53 -50)">
+    <path d="M 28.5 40.5 C 16.5 49, 17 70.5, 31 72.8 C 45 75, 54.5 60.5, 52.5 50.5 C 51 43.2, 43.5 44, 44.5 53.5 C 45.8 64.5, 53 73.2, 65 72.2 C 78.5 71, 84.5 51, 81.5 34.5 C 79.5 23.8, 68.8 25.2, 69.8 40 C 70.8 54.5, 75.5 72.5, 88.5 71"
+          fill="none"
+          stroke="#B2FE78"
+          stroke-width="6.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,6 +85,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -119,8 +121,11 @@ import com.notayan.wallwidgy.ui.icons.Schedule
 import com.notayan.wallwidgy.ui.icons.Shield
 import com.notayan.wallwidgy.ui.icons.SystemUpdate
 import com.notayan.wallwidgy.ui.icons.WarningAmber
+import com.notayan.wallwidgy.R
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.network.DohMode
+import com.notayan.wallwidgy.ui.theme.AppIconManager
+import com.notayan.wallwidgy.ui.theme.AppIconOption
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.ModelState
@@ -1454,6 +1459,133 @@ private fun AppearanceSection(
                         onClick = onSaveTheme,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+
+                WallHairlineDivider()
+
+                AppIconSwitcherBlock(context = context)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIconSwitcherBlock(context: Context) {
+    val tokens = WallTheme.tokens
+    var selectedIcon by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "App icon",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = tokens.textPrimary
+            )
+            Text(
+                text = "Choose your launcher icon. Your home screen may take a moment to refresh.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppIconOption.entries.forEach { option ->
+                val isSelected = selectedIcon == option
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.control),
+                    color = if (isSelected) tokens.accent.copy(alpha = 0.10f) else tokens.control,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) tokens.accent else tokens.border
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(WallRadius.control))
+                        .clickable {
+                            if (selectedIcon != option) {
+                                AppIconManager.setAppIcon(context, option)
+                                selectedIcon = option
+                                Toast.makeText(
+                                    context,
+                                    "Switched app icon to ${option.label}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, tokens.borderStrong, RoundedCornerShape(12.dp))
+                        ) {
+                            when (option) {
+                                AppIconOption.Og -> {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_og_background),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_og_foreground),
+                                        contentDescription = option.label,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                AppIconOption.Neo -> {
+                                    Image(
+                                        painter = painterResource(id = R.mipmap.ic_launcher_background),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                                        contentDescription = option.label,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = option.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = tokens.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

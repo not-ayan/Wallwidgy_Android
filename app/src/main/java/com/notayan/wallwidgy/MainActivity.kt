@@ -710,6 +710,7 @@ class MainActivity : ComponentActivity() {
                         OpeningMotionOverlay(
                             backgroundColor = tokens.bg,
                             wordmarkColor = tokens.textPrimary,
+                            accentColor = tokens.accent,
                             onPrepareHome = { homeMounted = true },
                             onFinished = {
                                 homeMounted = true
