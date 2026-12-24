@@ -1,6 +1,7 @@
 Wallwidgy 2.0
-- Added community wallpaper gallery, submission flow, search, and admin moderation
-- Added visual effects editor (Atmosphere, Waves, Pixelate, Hexagons, Grid, Dot Grid) with fullscreen preview
-- Rebuilt navigation pills, tablet sidebar, favorites carousel, and predictive back transitions
-- Added folder auto-rotation and fixed favorites rotation matching
-- Split build into normal and fdroid flavors (no self-updater or MediaPipe deps in F-Droid build)
+- Community gallery, submissions, search, and moderation
+- Live effects editor (Atmosphere, Waves, Pixelate, Hexagons, Grid, Dot Grid) with fullscreen preview
+- App icon switcher (OG, Winter, Neo) with Monet monochrome icons and themed splash
+- Redesigned navigation, tablet sidebar, favorites carousel, and predictive back
+- Folder auto-rotation, backup current wallpapers, and active tag filter banner
+- Separate normal and F-Droid builds (no updater/MediaPipe in F-Droid)
