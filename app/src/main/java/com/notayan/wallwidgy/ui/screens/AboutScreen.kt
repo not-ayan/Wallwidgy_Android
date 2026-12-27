@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -128,6 +129,7 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.network.DohMode
 import com.notayan.wallwidgy.ui.theme.AppIconManager
 import com.notayan.wallwidgy.ui.theme.AppIconOption
+import com.notayan.wallwidgy.ui.theme.GlassTint
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.ModelState
@@ -1365,6 +1367,7 @@ private fun SmartSearchSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSection(
     viewModel: WallpaperViewModel,
@@ -1374,6 +1377,7 @@ private fun AppearanceSection(
     val coroutineScope = rememberCoroutineScope()
 
     val frostedGlassEnabled by viewModel.frostedGlassEnabled.collectAsState()
+    val glassTint by viewModel.glassTint.collectAsState(initial = "")
     val currentMonetEnabled by viewModel.monetEnabled.collectAsState()
     val currentAccentColor by viewModel.customAccentColor.collectAsState()
     val recentColors by viewModel.recentColors.collectAsState()
@@ -1399,86 +1403,106 @@ private fun AppearanceSection(
                 SettingsToggleRow(
                     title = "Frosted glass",
                     subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        "Blur wallpapers behind the floating navigation and search controls."
+                        "Use frosted controls and blur behind floating navigation and search."
                     } else {
-                        "Use tinted surfaces for the floating navigation and search controls."
+                        "Use tinted glass-style surfaces throughout the app."
                     },
                     checked = frostedGlassEnabled,
                     onCheckedChange = viewModel::setFrostedGlassEnabled
                 )
-                WallHairlineDivider()
-
-                SettingsToggleRow(
-                    title = "Dynamic color (Monet)",
-                    subtitle = "Derive accent color from system wallpaper on Android 12+.",
-                    checked = localMonetEnabled,
-                    onCheckedChange = onMonetChange
-                )
-
-                if (!localMonetEnabled) {
+                if (frostedGlassEnabled) {
+                    Text("Glass tint", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val selected = GlassTint.fromPreference(glassTint)
+                        GlassTint.entries.forEach { tint ->
+                            FilterChip(
+                                selected = selected == tint,
+                                onClick = { viewModel.setGlassTint(tint.name) },
+                                label = { Text(tint.label) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Turn off Frosted glass to return to your regular accent colors.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                }
+                if (!frostedGlassEnabled) {
                     WallHairlineDivider()
 
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Presets and recent",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tokens.textSecondary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            recentColors.forEach { colorInt ->
-                                val color = Color(colorInt)
-                                val isSelected = localAccentColor == colorInt
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (isSelected) 2.5.dp else 1.dp,
-                                            color = if (isSelected) tokens.textPrimary else tokens.borderStrong,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { onAccentChange(colorInt) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = if (color.luminance() > 0.5f) Color.Black else Color.White,
-                                            modifier = Modifier.size(15.dp)
-                                        )
+                    SettingsToggleRow(
+                        title = "Dynamic color (Monet)",
+                        subtitle = "Derive accent color from system wallpaper on Android 12+.",
+                        checked = localMonetEnabled,
+                        onCheckedChange = onMonetChange
+                    )
+
+                    if (!localMonetEnabled) {
+                        WallHairlineDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Presets and recent",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                recentColors.forEach { colorInt ->
+                                    val color = Color(colorInt)
+                                    val isSelected = localAccentColor == colorInt
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) tokens.textPrimary else tokens.borderStrong,
+                                                shape = CircleShape
+                                            )
+                                            .clickable { onAccentChange(colorInt) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = if (color.luminance() > 0.5f) Color.Black else Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+
+                        WallHairlineDivider()
+
+                        CustomAccentPickerCard(
+                            selectedColorInt = localAccentColor,
+                            onAccentChange = onAccentChange
+                        )
+                    }
+
+                    if (hasChanges) {
+                        WallHairlineDivider()
+                        WallPrimaryPillButton(
+                            text = "Apply theme",
+                            icon = Icons.Outlined.CheckCircle,
+                            onClick = onSaveTheme,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     WallHairlineDivider()
 
-                    CustomAccentPickerCard(
-                        selectedColorInt = localAccentColor,
-                        onAccentChange = onAccentChange
-                    )
+                    AppIconSwitcherBlock(context = context)
                 }
-
-                if (hasChanges) {
-                    WallHairlineDivider()
-                    WallPrimaryPillButton(
-                        text = "Apply theme",
-                        icon = Icons.Outlined.CheckCircle,
-                        onClick = onSaveTheme,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                WallHairlineDivider()
-
-                AppIconSwitcherBlock(context = context)
             }
         }
     }

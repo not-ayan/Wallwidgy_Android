@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +38,8 @@ data class WallTokens(
     val onAccent: Color,
     val highContrastCta: Color,
     val onHighContrastCta: Color,
-    val danger: Color
+    val danger: Color,
+    val frostedGlass: Boolean = false
 )
 
 private val DefaultDarkTokens = WallTokens(
@@ -154,11 +156,50 @@ private fun customSchemeFromSeed(seedColor: Int, darkTheme: Boolean): ColorSchem
     }
 }
 
+enum class GlassTint(
+    val label: String,
+    private val lightSeed: Color,
+    private val darkSeed: Color
+) {
+    Neutral("Neutral", Color(0xFF697485), Color(0xFF9CAABD)),
+    IceBlue("Ice blue", Color(0xFF4476AB), Color(0xFF83B6E8)),
+    Lavender("Lavender", Color(0xFF7961AA), Color(0xFFB6A0E2));
+
+    internal fun applyTo(tokens: WallTokens): WallTokens {
+        val dark = tokens.isDark
+        val seed = if (dark) darkSeed else lightSeed
+        val ink = if (dark) Color(0xFFF3F5F8) else Color(0xFF20242B)
+        val card = if (dark) Color(0xFF191B20) else Color(0xFFF7F8FA)
+        val control = if (dark) Color(0xFF282B31) else Color(0xFFF0F2F6)
+        val blend = if (this == Neutral) 0f else 0.13f
+        val accent = if (dark) seed else lerp(seed, Color.Black, 0.32f)
+        return tokens.copy(
+            frostedGlass = true,
+            bg = lerp(if (dark) Color(0xFF111217) else Color(0xFFF1F3F7), seed, blend * 0.5f),
+            card = lerp(card, seed, blend),
+            control = lerp(control, seed, blend),
+            textPrimary = ink,
+            textSecondary = if (dark) Color(0xFFD0D3DA) else Color(0xFF474A50),
+            border = ink.copy(alpha = 0.11f),
+            borderStrong = ink.copy(alpha = 0.21f),
+            accent = accent,
+            onAccent = if (dark) Color(0xFF111217) else Color.White,
+            highContrastCta = accent,
+            onHighContrastCta = if (dark) Color(0xFF111217) else Color.White
+        )
+    }
+
+    companion object {
+        fun fromPreference(value: String): GlassTint = entries.firstOrNull { it.name == value } ?: Neutral
+    }
+}
+
 @Composable
 fun WallwidgyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     monetEnabled: Boolean = true,
     customAccentColor: Int? = null,
+    glassTint: GlassTint? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -173,38 +214,49 @@ fun WallwidgyTheme(
         }
     }
 
-    // Lock neutral ground, cards, and borders to one crisp matte palette across every screen.
-    val colorScheme = remember(rawColorScheme, darkTheme) {
-        if (darkTheme) {
-            rawColorScheme.copy(
-                background = WallBg,
-                onBackground = WallText,
-                surface = WallSurfaceElevated,
-                onSurface = WallText,
-                surfaceVariant = WallSurface,
-                onSurfaceVariant = WallTextSecondary,
-                outline = WallBorder,
-                outlineVariant = WallOutlineSubtle
-            )
-        } else {
-            rawColorScheme.copy(
-                background = WallBgLight,
-                onBackground = WallTextLight,
-                surface = WallSurfaceElevatedLight,
-                onSurface = WallTextLight,
-                surfaceVariant = WallSurfaceLight,
-                onSurfaceVariant = WallTextSecondaryLight,
-                outline = WallBorderLight,
-                outlineVariant = WallOutlineSubtleLight
+    val tokens = remember(rawColorScheme, darkTheme, glassTint) {
+        val defaults = (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
+            accent = rawColorScheme.primary,
+            onAccent = rawColorScheme.onPrimary
+        )
+        glassTint?.applyTo(defaults) ?: defaults
+    }
+    val colorScheme = remember(rawColorScheme, tokens) {
+        rawColorScheme.copy(
+            primary = tokens.accent,
+            onPrimary = tokens.onAccent,
+            background = tokens.bg,
+            onBackground = tokens.textPrimary,
+            surface = tokens.card,
+            onSurface = tokens.textPrimary,
+            surfaceVariant = tokens.control,
+            onSurfaceVariant = tokens.textSecondary,
+            outline = if (tokens.frostedGlass) tokens.borderStrong else tokens.border,
+            outlineVariant = if (tokens.frostedGlass) tokens.border else if (darkTheme) {
+                WallOutlineSubtle
+            } else {
+                WallOutlineSubtleLight
+            }
+        ).let { scheme ->
+            if (!tokens.frostedGlass) scheme else scheme.copy(
+                secondary = tokens.accent,
+                onSecondary = tokens.onAccent,
+                tertiary = tokens.accent,
+                onTertiary = tokens.onAccent,
+                primaryContainer = tokens.control,
+                onPrimaryContainer = tokens.textPrimary,
+                secondaryContainer = tokens.control,
+                onSecondaryContainer = tokens.textPrimary,
+                tertiaryContainer = tokens.control,
+                onTertiaryContainer = tokens.textPrimary,
+                surfaceContainerLowest = tokens.card,
+                surfaceContainerLow = tokens.card,
+                surfaceContainer = tokens.card,
+                surfaceContainerHigh = tokens.control,
+                surfaceContainerHighest = tokens.control,
+                surfaceTint = tokens.accent
             )
         }
-    }
-
-    val tokens = remember(darkTheme, colorScheme.primary, colorScheme.onPrimary) {
-        (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
-            accent = colorScheme.primary,
-            onAccent = colorScheme.onPrimary
-        )
     }
 
     val view = LocalView.current

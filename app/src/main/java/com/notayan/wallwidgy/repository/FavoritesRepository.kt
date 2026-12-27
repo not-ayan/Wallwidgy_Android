@@ -40,6 +40,7 @@ class FavoritesRepository(val context: Context) {
     private val DEFAULT_INDEX_ENABLED_KEY = booleanPreferencesKey("default_index_enabled")
     private val CUSTOM_INDICES_KEY = stringSetPreferencesKey("custom_indices")
     private val ENABLED_CUSTOM_INDICES_KEY = stringSetPreferencesKey("enabled_custom_indices")
+    private val GLASS_TINT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("glass_tint")
     private val FROSTED_GLASS_ENABLED_KEY = booleanPreferencesKey("frosted_glass_enabled")
     private val MONET_ENABLED_KEY = booleanPreferencesKey("monet_enabled")
     private val CUSTOM_ACCENT_COLOR_KEY = androidx.datastore.preferences.core.intPreferencesKey("custom_accent_color")
@@ -90,6 +91,10 @@ class FavoritesRepository(val context: Context) {
         .map { preferences ->
             preferences[ENABLED_CUSTOM_INDICES_KEY] ?: emptySet()
         }
+        .distinctUntilChanged()
+
+    val glassTint: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[GLASS_TINT_KEY].orEmpty() }
         .distinctUntilChanged()
 
     val frostedGlassEnabled: Flow<Boolean> = context.dataStore.data
@@ -288,6 +293,10 @@ class FavoritesRepository(val context: Context) {
             preferences[CUSTOM_INDICES_KEY] = custom
             preferences[ENABLED_CUSTOM_INDICES_KEY] = enabledCustom
         }
+    }
+
+    suspend fun setGlassTint(tint: String) {
+        context.dataStore.edit { preferences -> preferences[GLASS_TINT_KEY] = tint }
     }
 
     suspend fun setFrostedGlassEnabled(enabled: Boolean) {

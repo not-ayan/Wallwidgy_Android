@@ -13,6 +13,7 @@ import com.notayan.wallwidgy.ui.components.backdrop.drawBackdrop
 import com.notayan.wallwidgy.ui.components.backdrop.effects.blur
 import com.notayan.wallwidgy.ui.components.backdrop.effects.colorControls
 import com.notayan.wallwidgy.ui.components.backdrop.effects.lens
+import com.notayan.wallwidgy.ui.components.backdrop.highlight.Highlight
 
 @Composable
 internal fun rememberGlassBackdrop(enabled: Boolean): LayerBackdrop? =
@@ -35,13 +36,14 @@ internal fun Modifier.frostedBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            colorControls(saturation = 1.18f)
+            colorControls(saturation = 0.70f)
             blur(blurRadius)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                lens(lensHeight, lensAmount, depthEffect = true, chromaticAberration = true)
+                lens(lensHeight, lensAmount, depthEffect = true, chromaticAberration = false)
             }
         },
-        onDrawSurface = { drawRect(tint.copy(alpha = 0.56f)) },
+        highlight = { Highlight(alpha = 0.72f) },
+        onDrawSurface = { drawRect(tint) },
         backdropScale = resolutionScale
     )
 }

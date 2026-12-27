@@ -50,7 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -220,6 +222,18 @@ fun WallScreenHeader(
 }
 
 @Composable
+private fun wallSurfaceBorder(
+    border: Color,
+    container: Color,
+    enabled: Boolean = true
+): BorderStroke {
+    if (!WallTheme.tokens.frostedGlass || !enabled) return BorderStroke(1.dp, border)
+
+    val highlight = Color.White.copy(alpha = if (container.luminance() > 0.5f) 0.85f else 0.28f)
+    return BorderStroke(1.dp, Brush.verticalGradient(listOf(highlight, border)))
+}
+
+@Composable
 fun WallHairlineCard(
     modifier: Modifier = Modifier,
     containerColor: Color = WallTheme.tokens.card,
@@ -231,7 +245,7 @@ fun WallHairlineCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(WallRadius.card),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = wallSurfaceBorder(borderColor, containerColor),
         shadowElevation = 0.dp
     ) {
         Column(
@@ -301,7 +315,7 @@ fun WallCircleIconButton(
     Surface(
         shape = CircleShape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = wallSurfaceBorder(borderColor, containerColor),
         modifier = modifier
             .size(size)
             .graphicsLayer {
@@ -354,6 +368,9 @@ fun WallPrimaryPillButton(
             disabledContainerColor = tokens.control,
             disabledContentColor = tokens.textSecondary
         ),
+        border = if (tokens.frostedGlass && enabled) {
+            wallSurfaceBorder(tokens.borderStrong, tokens.highContrastCta)
+        } else null,
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -402,7 +419,7 @@ fun WallSecondaryPillButton(
             containerColor = tokens.control,
             contentColor = tokens.textPrimary
         ),
-        border = BorderStroke(1.dp, tokens.border),
+        border = wallSurfaceBorder(tokens.border, tokens.control, enabled),
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         modifier = modifier

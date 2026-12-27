@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -136,6 +137,7 @@ import com.notayan.wallwidgy.ui.screens.ProfileScreen
 import com.notayan.wallwidgy.ui.screens.UpdateAvailableScreen
 import com.notayan.wallwidgy.ui.screens.WallpaperDetailScreen
 import com.notayan.wallwidgy.ui.theme.WallTheme
+import com.notayan.wallwidgy.ui.theme.GlassTint
 import com.notayan.wallwidgy.ui.theme.WallwidgyTheme
 import com.notayan.wallwidgy.ui.viewmodel.UiState
 import com.notayan.wallwidgy.ui.viewmodel.UpdateState
@@ -174,10 +176,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val monetEnabled by favoritesRepository.monetEnabled.collectAsState(initial = true)
             val customAccentColor by favoritesRepository.customAccentColor.collectAsState(initial = 0xFF4C663B.toInt())
+            val frostedGlassEnabled by favoritesRepository.frostedGlassEnabled.collectAsState(initial = false)
+            val glassTint by favoritesRepository.glassTint.collectAsState(initial = "")
 
             WallwidgyTheme(
                 monetEnabled = monetEnabled,
-                customAccentColor = customAccentColor
+                customAccentColor = customAccentColor,
+                glassTint = GlassTint.fromPreference(glassTint).takeIf { frostedGlassEnabled }
             ) {
                 val viewModel: WallpaperViewModel = viewModel(factory = factory)
                 val tokens = WallTheme.tokens
@@ -379,7 +384,6 @@ class MainActivity : ComponentActivity() {
                             { wallpaper -> openDetailWithSource(wallpaper, true) }
                         }
 
-                        val frostedGlassEnabled by viewModel.frostedGlassEnabled.collectAsState()
                         val glassBackdrop = rememberGlassBackdrop(frostedGlassEnabled && !isDetailRoute)
 
                         val updateState by viewModel.updateState.collectAsState()
@@ -868,10 +872,45 @@ private fun SettingsDiscoveryHintBanner(
     }
 }
 
-private fun navigationSurfaceAlpha(frostedGlass: Boolean, backdrop: LayerBackdrop?): Float = when {
-    !frostedGlass -> 0.94f
-    backdrop == null -> 0.88f
-    else -> 0f
+private data class NavigationGlassColors(
+    val tint: Color,
+    val foreground: Color,
+    val mutedForeground: Color,
+    val selection: Color,
+    val selectionBorder: Color
+)
+
+private val LightGlassColors = NavigationGlassColors(
+    tint = Color(0xFFF7F8FA).copy(alpha = 0.76f),
+    foreground = Color(0xFF202124),
+    mutedForeground = Color(0xFF474A50),
+    selection = Color.White.copy(alpha = 0.65f),
+    selectionBorder = Color.Black.copy(alpha = 0.10f)
+)
+
+private val DarkGlassColors = NavigationGlassColors(
+    tint = Color(0xFF18191C).copy(alpha = 0.78f),
+    foreground = Color(0xFFF6F7F9),
+    mutedForeground = Color(0xFFD0D3DA),
+    selection = Color.White.copy(alpha = 0.15f),
+    selectionBorder = Color.White.copy(alpha = 0.17f)
+)
+
+private fun navigationGlassColors(enabled: Boolean, surface: Color): NavigationGlassColors? =
+    when {
+        !enabled -> null
+        surface.luminance() < 0.5f -> DarkGlassColors.copy(tint = surface.copy(alpha = DarkGlassColors.tint.alpha))
+        else -> LightGlassColors.copy(tint = surface.copy(alpha = LightGlassColors.tint.alpha))
+    }
+
+private fun navigationSurfaceColor(
+    card: Color,
+    glass: NavigationGlassColors?,
+    backdrop: LayerBackdrop?
+): Color = when {
+    glass == null -> card.copy(alpha = 0.94f)
+    backdrop == null -> glass.tint.copy(alpha = 0.92f)
+    else -> Color.Transparent
 }
 
 @Composable
@@ -895,6 +934,7 @@ private fun FloatingBottomSearchButton(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
+    val glass = navigationGlassColors(frostedGlass, tokens.card)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -911,9 +951,9 @@ private fun FloatingBottomSearchButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .frostedBackdrop(backdrop, CircleShape, tokens.card),
+            .frostedBackdrop(backdrop, CircleShape, glass?.tint ?: tokens.card),
         shape = CircleShape,
-        color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
+        color = navigationSurfaceColor(tokens.card, glass, backdrop),
         border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
@@ -921,7 +961,7 @@ private fun FloatingBottomSearchButton(
             Icon(
                 imageVector = WallIcons.Search,
                 contentDescription = "Search wallpapers",
-                tint = tokens.textPrimary,
+                tint = glass?.foreground ?: tokens.textPrimary,
                 modifier = Modifier.size(21.dp)
             )
         }
@@ -937,6 +977,7 @@ private fun FloatingBottomPillNav(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
+    val glass = navigationGlassColors(frostedGlass, tokens.card)
     val destinations = WallDestination.entries
     val selectedIndex = destinations.indexOfFirst { dest ->
         if (dest == WallDestination.Home) {
@@ -965,9 +1006,9 @@ private fun FloatingBottomPillNav(
             .widthIn(min = 264.dp, max = 312.dp)
             .fillMaxWidth()
             .height(56.dp)
-            .frostedBackdrop(backdrop, shape, tokens.card),
+            .frostedBackdrop(backdrop, shape, glass?.tint ?: tokens.card),
         shape = shape,
-        color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
+        color = navigationSurfaceColor(tokens.card, glass, backdrop),
         border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
@@ -981,10 +1022,10 @@ private fun FloatingBottomPillNav(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(WallRadius.pill))
-                        .background(tokens.accent.copy(alpha = 0.22f))
+                        .background(glass?.selection ?: tokens.accent.copy(alpha = 0.22f))
                         .border(
                             width = 1.dp,
-                            color = tokens.accent.copy(alpha = 0.42f),
+                            color = glass?.selectionBorder ?: tokens.accent.copy(alpha = 0.42f),
                             shape = RoundedCornerShape(WallRadius.pill)
                         )
                 )
@@ -994,8 +1035,8 @@ private fun FloatingBottomPillNav(
                         dest = dest,
                         selected = index == selectedIndex,
                         expandState = expandStates[index],
-                        accentColor = tokens.accent,
-                        inactiveColor = tokens.textSecondary,
+                        accentColor = glass?.foreground ?: tokens.accent,
+                        inactiveColor = glass?.mutedForeground ?: tokens.textSecondary,
                         onClick = { onDestinationClick(dest) }
                     )
                 }
