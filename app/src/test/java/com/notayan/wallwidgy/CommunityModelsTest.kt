@@ -2,6 +2,7 @@ package com.notayan.wallwidgy
 
 import com.notayan.wallwidgy.community.CommunitySubmission
 import com.notayan.wallwidgy.community.aspectRatioForSubmission
+import com.notayan.wallwidgy.community.communityRowAspectRatios
 import com.notayan.wallwidgy.community.cleanTitleFromFilename
 import com.notayan.wallwidgy.community.deriveResolutionLabel
 import com.notayan.wallwidgy.community.extractDominantHexColorsFromPixels
@@ -59,6 +60,20 @@ class CommunityModelsTest {
         assertEquals("https://wallwidgy.app/api/v1/app/community/abc/media?variant=thumb", resolved)
         assertTrue(needsAuthHeaderForUrl(resolved))
         assertFalse(needsAuthHeaderForUrl("https://pub-73f5ec1652b74ed9a983e54b1917e9f0.r2.dev/public/abc/thumb.webp"))
+    }
+
+    @Test
+    fun galleryRowsShareHeightAndPreserveTheLastUnpairedThumbnail() {
+        val first = CommunitySubmission(
+            id = "1", title = "Portrait", category = "Nature",
+            width = 1080, height = 1920, fullUrl = "u", thumbUrl = "t"
+        )
+        val second = first.copy(id = "2", height = 1919)
+        val last = first.copy(id = "3", width = 1600, height = 1000)
+        val rows = communityRowAspectRatios(listOf(first, second, last), 2)
+        assertEquals(2, rows.size)
+        assertTrue(rows.first() in aspectRatioForSubmission(first)..aspectRatioForSubmission(second))
+        assertEquals(1.6f, rows.last(), 0.001f)
     }
 
     @Test

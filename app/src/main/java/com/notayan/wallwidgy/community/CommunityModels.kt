@@ -308,6 +308,14 @@ fun parseHexColorOrNull(hex: String): Long? {
     return 0xFF000000L or rgb
 }
 
+internal fun communityRowAspectRatios(items: List<CommunitySubmission>, columns: Int): List<Float> =
+    items.chunked(columns) { row ->
+        // Balance the crop between the widest and tallest thumbnails in a mixed row.
+        val narrow = row.minOf(::aspectRatioForSubmission)
+        val wide = row.maxOf(::aspectRatioForSubmission)
+        sqrt(narrow * wide)
+    }
+
 fun aspectRatioForSubmission(item: CommunitySubmission): Float {
     if (item.width > 0 && item.height > 0) {
         val raw = item.width.toFloat() / item.height.toFloat()

@@ -43,9 +43,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,7 +110,7 @@ import com.notayan.wallwidgy.community.COMMUNITY_MOODS
 import com.notayan.wallwidgy.community.COMMUNITY_REPORT_REASONS
 import com.notayan.wallwidgy.community.CommunitySubmission
 import com.notayan.wallwidgy.community.PreparedCommunityUpload
-import com.notayan.wallwidgy.community.aspectRatioForSubmission
+import com.notayan.wallwidgy.community.communityRowAspectRatios
 import com.notayan.wallwidgy.community.formatFileSize
 import com.notayan.wallwidgy.community.needsAuthHeaderForUrl
 import com.notayan.wallwidgy.community.parseHexColorOrNull
@@ -446,8 +446,11 @@ fun CommunityScreen(
                         val columns = layout.wallpaperColumns(
                             isDesktopOrientation = activeTab == "gallery" && selectedOrientation == "Desktop"
                         )
-                        LazyVerticalStaggeredGrid(
-                            columns = StaggeredGridCells.Fixed(columns),
+                        val rowRatios = remember(displayList, columns) {
+                            communityRowAspectRatios(displayList, columns)
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(columns),
                             contentPadding = PaddingValues(
                                 start = layout.horizontalPadding,
                                 end = layout.horizontalPadding,
@@ -455,16 +458,17 @@ fun CommunityScreen(
                                 bottom = (if (layout.isWide) 104.dp else 94.dp) + navBottomInset
                             ),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = displayList,
-                                key = { it.id },
-                                contentType = { "community_wallpaper" }
-                            ) { item ->
+                                key = { _, item -> item.id },
+                                contentType = { _, _ -> "community_wallpaper" }
+                            ) { index, item ->
                                 CommunityGridCard(
                                     item = item,
+                                    aspectRatio = rowRatios[index / columns],
                                     baseUrl = client.baseUrl,
                                     mediaToken = mediaToken,
                                     showStatus = activeTab == "mine",
@@ -830,6 +834,7 @@ private val CommunityFavoriteBorder = Color(0x24FFFFFF)
 @Composable
 private fun CommunityGridCard(
     item: CommunitySubmission,
+    aspectRatio: Float,
     baseUrl: String,
     mediaToken: String?,
     showStatus: Boolean,
@@ -878,7 +883,7 @@ private fun CommunityGridCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(aspectRatioForSubmission(item))
+            .aspectRatio(aspectRatio)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
