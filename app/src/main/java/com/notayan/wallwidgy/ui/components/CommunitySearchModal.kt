@@ -185,7 +185,7 @@ fun CommunitySearchModal(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f))
+                .background(Color.Black.copy(alpha = if (backdrop == null) 0.72f else 0.44f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -240,7 +240,7 @@ fun CommunitySearchModal(
                         indication = null,
                         onClick = {}
                     )
-                    .artworkGlass(backdrop, RoundedCornerShape(24.dp), broadSurface = true)
+                    .artworkGlass(backdrop, RoundedCornerShape(24.dp), broadSurface = true, opacity = 0.73f)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Top search input bar (matches InteractiveSearchModal)

@@ -4,6 +4,9 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
@@ -30,12 +33,15 @@ internal fun Modifier.captureGlass(backdrop: LayerBackdrop?, background: Color =
 internal fun Modifier.artworkGlass(
     backdrop: LayerBackdrop?,
     shape: Shape,
-    broadSurface: Boolean = false
+    broadSurface: Boolean = false,
+    opacity: Float = if (broadSurface) 0.90f else 0.79f,
+    castShadow: Boolean = !broadSurface
 ): Modifier = frostedBackdrop(
     backdrop = backdrop,
     shape = shape,
-    tint = WallTheme.tokens.card.copy(alpha = if (broadSurface) 0.90f else 0.79f),
-    broadSurface = broadSurface
+    tint = WallTheme.tokens.card.copy(alpha = opacity),
+    broadSurface = broadSurface,
+    castShadow = castShadow
 )
 
 @Composable
@@ -43,7 +49,8 @@ internal fun Modifier.frostedBackdrop(
     backdrop: LayerBackdrop?,
     shape: Shape,
     tint: Color,
-    broadSurface: Boolean = false
+    broadSurface: Boolean = false,
+    castShadow: Boolean = !broadSurface
 ): Modifier {
     if (backdrop == null) return this
 
@@ -63,8 +70,22 @@ internal fun Modifier.frostedBackdrop(
             }
         },
         highlight = { Highlight(alpha = 0.72f) },
-        shadow = if (broadSurface) null else ({ Shadow.Default }),
+        shadow = if (castShadow) ({ Shadow.Default }) else null,
         onDrawSurface = { drawRect(tint) },
         backdropScale = resolutionScale
     )
+}
+
+
+// Controls on opaque surfaces use a soft highlight without sampling their own content.
+@Composable
+internal fun Modifier.glassControlSheen(shape: Shape): Modifier {
+    val tokens = WallTheme.tokens
+    if (!tokens.frostedGlass) return this
+    return clip(shape).drawWithCache {
+        val sheen = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (tokens.isDark) 0.10f else 0.31f), Color.Transparent)
+        )
+        onDrawBehind { drawRect(sheen) }
+    }
 }

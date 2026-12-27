@@ -1705,12 +1705,12 @@ private fun FloatingDetailIconButton(
         color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
         border = if (backdrop == null) BorderStroke(1.dp, Color(0x2EFFFFFF)) else null,
         modifier = Modifier
-            .size(40.dp)
+            .size(if (backdrop == null) 40.dp else 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .artworkGlass(backdrop, CircleShape)
+            .artworkGlass(backdrop, CircleShape, opacity = 0.72f, castShadow = false)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1753,12 +1753,12 @@ private fun ResolutionPill(
         color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
         border = if (backdrop == null) BorderStroke(1.dp, borderColor) else null,
         modifier = Modifier
-            .height(40.dp)
+            .height(if (backdrop == null) 40.dp else 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .artworkGlass(backdrop, RoundedCornerShape(WallRadius.pill))
+            .artworkGlass(backdrop, RoundedCornerShape(WallRadius.pill), opacity = 0.72f, castShadow = false)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),

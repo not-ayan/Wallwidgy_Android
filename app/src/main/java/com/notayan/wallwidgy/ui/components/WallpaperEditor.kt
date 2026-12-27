@@ -888,12 +888,19 @@ private fun EffectValueSlider(
         Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
         TextButton(
             onClick = { editing = true },
-            modifier = Modifier.semantics {
-                onClick(label = "Edit $label") {
-                    editing = true
-                    true
+            modifier = Modifier
+                .then(
+                    if (tokens.frostedGlass) Modifier
+                        .background(tokens.control, CircleShape)
+                        .glassControlSheen(CircleShape)
+                    else Modifier
+                )
+                .semantics {
+                    onClick(label = "Edit $label") {
+                        editing = true
+                        true
+                    }
                 }
-            }
         ) {
             Text("$percent%", style = MaterialTheme.typography.labelSmall.tabular, color = tokens.textPrimary)
         }
@@ -902,6 +909,13 @@ private fun EffectValueSlider(
         value = value,
         onValueChange = onValueChange,
         valueRange = percentRange.first / 100f..percentRange.last / 100f,
+        modifier = if (tokens.frostedGlass) {
+            Modifier
+                .fillMaxWidth()
+                .background(tokens.control, CircleShape)
+                .glassControlSheen(CircleShape)
+                .padding(horizontal = 10.dp)
+        } else Modifier,
         colors = SliderDefaults.colors(
             thumbColor = accentColor,
             activeTrackColor = accentColor,
@@ -999,10 +1013,11 @@ private fun WheelSlider(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentValue by rememberUpdatedState(value)
 
+    val shape = RoundedCornerShape(WallRadius.pill)
     Surface(
-        shape = RoundedCornerShape(WallRadius.pill),
+        shape = shape,
         color = tokens.control,
-        border = BorderStroke(1.dp, tokens.border),
+        border = wallSurfaceBorder(tokens.border, tokens.control),
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
@@ -1010,6 +1025,7 @@ private fun WheelSlider(
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .glassControlSheen(shape)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1017,7 +1033,7 @@ private fun WheelSlider(
                 onClick = { editing = true },
                 shape = CircleShape,
                 color = tokens.card,
-                border = BorderStroke(1.dp, tokens.border),
+                border = wallSurfaceBorder(tokens.border, tokens.card),
                 modifier = Modifier
                     .size(44.dp)
                     .semantics {
@@ -1027,7 +1043,7 @@ private fun WheelSlider(
                         }
                     }
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().glassControlSheen(CircleShape), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (value > 0) "+$value" else value.toString(),
                         color = tokens.textPrimary,
@@ -1109,6 +1125,7 @@ private fun WheelSlider(
                 modifier = Modifier
                     .size(44.dp)
                     .background(tokens.card, CircleShape)
+                    .glassControlSheen(CircleShape)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,

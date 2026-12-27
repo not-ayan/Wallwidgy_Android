@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +54,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -388,7 +391,8 @@ fun BoxScope.WallBackToTopButton(
     visible: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    paddingValues: PaddingValues = PaddingValues(end = 16.dp, bottom = 16.dp)
+    paddingValues: PaddingValues = PaddingValues(end = 16.dp, bottom = 16.dp),
+    backdrop: LayerBackdrop? = null
 ) {
     val tokens = WallTheme.tokens
     val haptic = LocalHapticFeedback.current
@@ -406,11 +410,13 @@ fun BoxScope.WallBackToTopButton(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = tokens.card.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, tokens.borderStrong),
-            shadowElevation = 6.dp,
-            modifier = Modifier.size(42.dp)
+            shape = CircleShape,
+            color = if (backdrop == null) tokens.card.copy(alpha = 0.92f) else Color.Transparent,
+            border = if (backdrop == null) wallSurfaceBorder(tokens.borderStrong, tokens.card) else null,
+            shadowElevation = if (backdrop == null) 6.dp else 0.dp,
+            modifier = Modifier
+                .size(if (backdrop == null) 42.dp else 48.dp)
+                .artworkGlass(backdrop, CircleShape)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

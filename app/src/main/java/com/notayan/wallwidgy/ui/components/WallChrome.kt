@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.theme.WallTheme
 
 val WallEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -222,7 +223,7 @@ fun WallScreenHeader(
 }
 
 @Composable
-private fun wallSurfaceBorder(
+internal fun wallSurfaceBorder(
     border: Color,
     container: Color,
     enabled: Boolean = true
@@ -303,7 +304,8 @@ fun WallCircleIconButton(
     size: Dp = 40.dp,
     containerColor: Color = WallTheme.tokens.control,
     iconTint: Color = WallTheme.tokens.textPrimary,
-    borderColor: Color = WallTheme.tokens.border
+    borderColor: Color = WallTheme.tokens.border,
+    backdrop: LayerBackdrop? = null
 ) {
     val tokens = WallTheme.tokens
     val interactionSource = remember { MutableInteractionSource() }
@@ -315,16 +317,17 @@ fun WallCircleIconButton(
     )
     Surface(
         shape = CircleShape,
-        color = if (tokens.frostedGlass && (containerColor == tokens.card || containerColor == tokens.control)) {
+        color = if (backdrop != null) Color.Transparent else if (tokens.frostedGlass && (containerColor == tokens.card || containerColor == tokens.control)) {
             containerColor.copy(alpha = 0.58f)
         } else containerColor,
-        border = wallSurfaceBorder(borderColor, containerColor),
+        border = if (backdrop == null) wallSurfaceBorder(borderColor, containerColor) else null,
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, CircleShape, castShadow = false)
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -333,7 +336,12 @@ fun WallCircleIconButton(
                 onLongClick = onLongClick
             )
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().then(
+                if (backdrop == null) Modifier.glassControlSheen(CircleShape) else Modifier
+            ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,

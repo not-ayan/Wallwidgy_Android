@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import java.util.Locale
 
@@ -47,7 +48,8 @@ fun CategoryBar(
     onAllClick: () -> Unit,
     horizontalPadding: Dp = 16.dp,
     overHero: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: LayerBackdrop? = null
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
@@ -59,7 +61,8 @@ fun CategoryBar(
             CategoryPill(
                 label = "All",
                 selected = selectedCategories.isEmpty(),
-                overHero = overHero,
+                overHero = overHero && backdrop == null,
+                backdrop = backdrop.takeUnless { selectedCategories.isEmpty() },
                 onClick = onAllClick
             )
         }
@@ -80,7 +83,8 @@ fun CategoryBar(
             CategoryPill(
                 label = label,
                 selected = isSelected,
-                overHero = overHero,
+                overHero = overHero && backdrop == null,
+                backdrop = backdrop.takeUnless { isSelected },
                 onClick = { onCategoryClick(category) }
             )
         }
@@ -92,6 +96,7 @@ private fun CategoryPill(
     label: String,
     selected: Boolean,
     overHero: Boolean,
+    backdrop: LayerBackdrop?,
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
@@ -144,9 +149,12 @@ private fun CategoryPill(
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, PillShape, castShadow = false)
             .clip(PillShape)
-            .background(bgColor)
-            .border(1.dp, borderColor, PillShape)
+            .then(
+                if (backdrop == null) Modifier.background(bgColor).border(1.dp, borderColor, PillShape)
+                else Modifier
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

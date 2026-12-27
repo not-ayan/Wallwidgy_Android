@@ -71,7 +71,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -131,7 +130,6 @@ import com.notayan.wallwidgy.ui.viewmodel.UiState
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 
 private val HeroFrostedBg = Color(0x6E000000)
 private val HeroFrostedBorder = Color(0x2EFFFFFF)
@@ -153,7 +151,6 @@ fun HomeScreen(
     onReturnToWallpaper: (fileName: String, fromFavorites: Boolean) -> Unit = { _, _ -> }
 ) {
     val layout = rememberWallLayout()
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     val uiState by viewModel.uiState.collectAsState()
@@ -170,6 +167,7 @@ fun HomeScreen(
     val authState by viewModel.authState.collectAsState()
 
     var scrollToTopRequest by remember { mutableIntStateOf(0) }
+    var handledScrollToTopRequest by remember { mutableIntStateOf(0) }
 
     // State objects passed down cleanly so scrolling state transitions NEVER recompose HomeScreen root
     val isGridScrolledOverHeroState = remember { mutableStateOf(true) }
@@ -360,7 +358,8 @@ fun HomeScreen(
                             }
 
                             LaunchedEffect(scrollToTopRequest) {
-                                if (scrollToTopRequest > 0) {
+                                if (scrollToTopRequest != handledScrollToTopRequest) {
+                                    handledScrollToTopRequest = scrollToTopRequest
                                     gridState.smoothScrollToTop()
                                 }
                             }
@@ -386,21 +385,23 @@ fun HomeScreen(
                                     topPadding = topChromeHeightDp + 6.dp,
                                     bottomPadding = overlayBottomOffset
                                 )
-                                val showBackToTop by canBackScrollToTopState
-                                WallBackToTopButton(
-                                    visible = showBackToTop,
-                                    paddingValues = PaddingValues(
-                                        end = layout.horizontalPadding,
-                                        bottom = overlayBottomOffset
-                                    ),
-                                    onClick = { scope.launch { gridState.smoothScrollToTop() } }
-                                )
                             }
                         }
                     }
                 }
             }
         }
+
+        val showBackToTop by canBackScrollToTopState
+        WallBackToTopButton(
+            visible = showBackToTop && uiState is UiState.Success && filteredWallpapers.isNotEmpty(),
+            backdrop = backdrop,
+            paddingValues = PaddingValues(
+                end = layout.horizontalPadding,
+                bottom = overlayBottomOffset
+            ),
+            onClick = { scrollToTopRequest++ }
+        )
 
         HomeTopNavigationOverlay(
             backdrop = backdrop,
@@ -480,7 +481,7 @@ private fun HomeTopNavigationOverlay(
 ) {
     val tokens = WallTheme.tokens
     val haptic = LocalHapticFeedback.current
-    val isOverHero = backdrop == null && showHero && isGridScrolledOverHeroState.value
+    val isOverHero = showHero && isGridScrolledOverHeroState.value
 
     // Animates in Draw phase only (zero recomposition during fade transition)
     val solidBackdropAnim = remember { Animatable(if (isOverHero) 0f else 1f) }
@@ -495,7 +496,6 @@ private fun HomeTopNavigationOverlay(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { onHeightChanged(it.height) }
-            .artworkGlass(backdrop, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), broadSurface = true)
             .drawWithCache {
                 val heroGradient = Brush.verticalGradient(
                     0.0f to Color(0x88000000),
@@ -515,7 +515,6 @@ private fun HomeTopNavigationOverlay(
                     endY = size.height
                 )
                 onDrawBehind {
-                    if (backdrop != null) return@onDrawBehind
                     val solidAlpha = solidBackdropAnim.value
                     if (solidAlpha < 0.99f) {
                         drawRect(brush = heroGradient, alpha = 1f - solidAlpha)
@@ -553,6 +552,7 @@ private fun HomeTopNavigationOverlay(
                         maxLines = 1
                     )
                     OrientationControlPill(
+                        backdrop = backdrop,
                         selectedOrientation = selectedOrientation,
                         onSelect = onSelectOrientation,
                         overHero = isOverHero,
@@ -560,6 +560,7 @@ private fun HomeTopNavigationOverlay(
                     )
                 } else {
                     OrientationControlPill(
+                        backdrop = backdrop,
                         selectedOrientation = selectedOrientation,
                         onSelect = onSelectOrientation,
                         overHero = isOverHero,
@@ -577,6 +578,7 @@ private fun HomeTopNavigationOverlay(
                     icon = WallIcons.Dice,
                     contentDescription = if (isRandomSort) "Shuffle sort active (tap for default order)" else "Shuffle wallpaper order",
                     size = topIconSize,
+                    backdrop = backdrop.takeUnless { isRandomSort },
                     containerColor = when {
                         isRandomSort && isOverHero -> HeroSelectedBg
                         isRandomSort -> tokens.accent
@@ -586,7 +588,7 @@ private fun HomeTopNavigationOverlay(
                     iconTint = when {
                         isRandomSort && isOverHero -> HeroSelectedFg
                         isRandomSort -> tokens.onAccent
-                        isOverHero -> Color.White
+                        isOverHero && backdrop == null -> Color.White
                         else -> tokens.textPrimary
                     },
                     borderColor = when {
@@ -609,8 +611,9 @@ private fun HomeTopNavigationOverlay(
                         icon = WallIcons.SettingsOutlined,
                         contentDescription = "Settings",
                         size = topIconSize,
+                        backdrop = backdrop,
                         containerColor = if (isOverHero) HeroFrostedBg else tokens.card,
-                        iconTint = if (isOverHero) Color.White else tokens.textPrimary,
+                        iconTint = if (isOverHero && backdrop == null) Color.White else tokens.textPrimary,
                         borderColor = if (isOverHero) HeroFrostedBorder else tokens.border,
                         onClick = onOpenSettings
                     )
@@ -625,6 +628,7 @@ private fun HomeTopNavigationOverlay(
                     }
                 }
                 HomeProfileIconButton(
+                    backdrop = backdrop,
                     authState = authState,
                     isOverHero = isOverHero,
                     onClick = onOpenProfile
@@ -634,6 +638,7 @@ private fun HomeTopNavigationOverlay(
 
         if (categories.isNotEmpty()) {
             CategoryBar(
+                backdrop = backdrop,
                 categories = categories,
                 selectedCategories = selectedCategories,
                 onCategoryClick = onCategoryClick,
@@ -759,6 +764,7 @@ private fun ActiveTagFilterBanner(
 
 @Composable
 private fun HomeProfileIconButton(
+    backdrop: LayerBackdrop?,
     authState: AuthState,
     isOverHero: Boolean,
     onClick: () -> Unit
@@ -777,14 +783,15 @@ private fun HomeProfileIconButton(
 
     Surface(
         shape = CircleShape,
-        color = if (isOverHero) HeroFrostedBg else tokens.card,
-        border = BorderStroke(1.dp, if (isOverHero) HeroFrostedBorder else tokens.border),
+        color = if (backdrop != null) Color.Transparent else if (isOverHero) HeroFrostedBg else tokens.card,
+        border = if (backdrop == null) BorderStroke(1.dp, if (isOverHero) HeroFrostedBorder else tokens.border) else null,
         modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, CircleShape, castShadow = false)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
@@ -811,7 +818,7 @@ private fun HomeProfileIconButton(
                 Icon(
                     imageVector = Icons.Outlined.Person,
                     contentDescription = "Profile",
-                    tint = if (isOverHero) Color.White else tokens.textPrimary,
+                    tint = if (isOverHero && backdrop == null) Color.White else tokens.textPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -1136,6 +1143,7 @@ private fun HeroBottomOverlayBar(
 
 @Composable
 private fun OrientationControlPill(
+    backdrop: LayerBackdrop?,
     selectedOrientation: String?,
     onSelect: (String?) -> Unit,
     overHero: Boolean,
@@ -1155,7 +1163,7 @@ private fun OrientationControlPill(
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            overHero -> Color(0x52000000)
+            overHero && backdrop == null -> Color(0x52000000)
             tokens.frostedGlass -> tokens.card.copy(alpha = 0.38f)
             else -> tokens.card.copy(alpha = 0.94f)
         },
@@ -1163,27 +1171,27 @@ private fun OrientationControlPill(
         label = "orient_container_bg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (overHero) Color(0x28FFFFFF) else tokens.borderStrong,
+        targetValue = if (overHero && backdrop == null) Color(0x28FFFFFF) else tokens.borderStrong,
         animationSpec = WallMotion.ColorSpring,
         label = "orient_container_border"
     )
     val indicatorColor by animateColorAsState(
-        targetValue = if (overHero) Color(0x3DFFFFFF) else tokens.accent.copy(alpha = 0.22f),
+        targetValue = if (overHero && backdrop == null) Color(0x3DFFFFFF) else tokens.accent.copy(alpha = 0.22f),
         animationSpec = WallMotion.ColorSpring,
         label = "orient_indicator_bg"
     )
     val indicatorBorder by animateColorAsState(
-        targetValue = if (overHero) Color(0x52FFFFFF) else tokens.accent.copy(alpha = 0.42f),
+        targetValue = if (overHero && backdrop == null) Color(0x52FFFFFF) else tokens.accent.copy(alpha = 0.42f),
         animationSpec = WallMotion.ColorSpring,
         label = "orient_indicator_border"
     )
 
     Surface(
         shape = RoundedCornerShape(WallRadius.pill),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        color = if (backdrop == null) containerColor else Color.Transparent,
+        border = if (backdrop == null) BorderStroke(1.dp, borderColor) else null,
         shadowElevation = 0.dp,
-        modifier = modifier.height(40.dp)
+        modifier = modifier.height(40.dp).artworkGlass(backdrop, RoundedCornerShape(WallRadius.pill), castShadow = false)
     ) {
         Layout(
             modifier = Modifier.padding(4.dp),
@@ -1211,7 +1219,7 @@ private fun OrientationControlPill(
                     label = "All",
                     icon = null,
                     contentDescription = "All orientations",
-                    overHero = overHero,
+                    overHero = overHero && backdrop == null,
                     compactIconsOnly = compactIconsOnly,
                     onClick = { onSelect(null) }
                 )
@@ -1220,7 +1228,7 @@ private fun OrientationControlPill(
                     label = if (compactIconsOnly) null else "Mobile",
                     icon = WallIcons.Phone,
                     contentDescription = "Mobile wallpapers",
-                    overHero = overHero,
+                    overHero = overHero && backdrop == null,
                     compactIconsOnly = compactIconsOnly,
                     onClick = { onSelect("Mobile") }
                 )
@@ -1229,7 +1237,7 @@ private fun OrientationControlPill(
                     label = if (compactIconsOnly) null else "Desktop",
                     icon = WallIcons.Monitor,
                     contentDescription = "Desktop wallpapers",
-                    overHero = overHero,
+                    overHero = overHero && backdrop == null,
                     compactIconsOnly = compactIconsOnly,
                     onClick = { onSelect("Desktop") }
                 )

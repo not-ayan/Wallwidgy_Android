@@ -51,6 +51,8 @@ import coil.size.Precision
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.ui.components.VerticalStaggeredGridScrollbar
+import com.notayan.wallwidgy.ui.components.captureGlass
+import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
 import com.notayan.wallwidgy.ui.components.WallBackToTopButton
 import com.notayan.wallwidgy.ui.components.WallEmptyState
 import com.notayan.wallwidgy.ui.components.WallRadius
@@ -252,6 +254,7 @@ fun FavoritesScreen(
                 val gridBottomPadding = (if (layout.isWide) 104.dp else 94.dp) + navBottomInset
                 val overlayBottomOffset = (if (layout.isWide) 96.dp else 86.dp) + navBottomInset
 
+                val gridBackdrop = rememberGlassBackdrop(tokens.frostedGlass)
                 LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = StaggeredGridCells.Fixed(columns),
@@ -263,7 +266,7 @@ fun FavoritesScreen(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalItemSpacing = 10.dp,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().captureGlass(gridBackdrop, tokens.bg)
                 ) {
                     items(
                         items = favoriteWallpapers,
@@ -284,6 +287,7 @@ fun FavoritesScreen(
                 )
                 WallBackToTopButton(
                     visible = showBackToTop,
+                    backdrop = gridBackdrop,
                     paddingValues = PaddingValues(
                         end = layout.horizontalPadding,
                         bottom = overlayBottomOffset
