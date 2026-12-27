@@ -61,6 +61,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -133,7 +135,7 @@ import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CommunityScreen(
     viewModel: WallpaperViewModel,
@@ -506,22 +508,42 @@ fun CommunityScreen(
 
     if (showSubmitSheet) {
         val submitSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSubmitSheet = false },
-            sheetState = submitSheetState,
-            containerColor = tokens.card,
-            contentColor = tokens.textPrimary
-        ) {
-            CommunitySubmitSheetContent(
-                viewModel = viewModel,
-                onCancel = { showSubmitSheet = false },
-                onSubmitted = {
-                    showSubmitSheet = false
-                    activeTab = "mine"
-                    refreshFeed()
-                    Toast.makeText(context, "Submitted for review", Toast.LENGTH_SHORT).show()
+        val dismissSheet = {
+            scope.launch {
+                submitSheetState.hide()
+                showSubmitSheet = false
+            }
+            Unit
+        }
+        MaterialTheme(motionScheme = MotionScheme.expressive()) {
+            ModalBottomSheet(
+                onDismissRequest = { showSubmitSheet = false },
+                sheetState = submitSheetState,
+                sheetMaxWidth = 640.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = tokens.card,
+                contentColor = tokens.textPrimary,
+                scrimColor = Color.Black.copy(alpha = 0.32f),
+                dragHandle = {
+                    Box(
+                        Modifier
+                            .padding(top = 16.dp, bottom = 6.dp)
+                            .size(width = 32.dp, height = 4.dp)
+                            .background(tokens.textSecondary, CircleShape)
+                    )
                 }
-            )
+            ) {
+                CommunitySubmitSheetContent(
+                    viewModel = viewModel,
+                    onCancel = dismissSheet,
+                    onSubmitted = {
+                        dismissSheet()
+                        activeTab = "mine"
+                        refreshFeed()
+                        Toast.makeText(context, "Submitted for review", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
         }
     }
 }
