@@ -1,5 +1,6 @@
 package com.notayan.wallwidgy.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -490,7 +491,8 @@ fun WallSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    animateThumb: Boolean = false
 ) {
     val tokens = WallTheme.tokens
     Switch(
@@ -499,11 +501,17 @@ fun WallSwitch(
         modifier = modifier,
         enabled = enabled,
         thumbContent = {
-            Icon(
-                imageVector = if (checked) Icons.Filled.Check else Icons.Filled.Close,
-                contentDescription = null,
-                modifier = Modifier.size(SwitchDefaults.IconSize)
-            )
+            Crossfade(
+                targetState = checked,
+                animationSpec = tween(durationMillis = if (animateThumb) 180 else 0),
+                label = "Switch thumb"
+            ) { isChecked ->
+                Icon(
+                    imageVector = if (isChecked) Icons.Filled.Check else Icons.Filled.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            }
         },
         colors = SwitchDefaults.colors(
             checkedThumbColor = tokens.onAccent,
@@ -512,11 +520,13 @@ fun WallSwitch(
             uncheckedThumbColor = tokens.textSecondary,
             uncheckedTrackColor = tokens.control,
             uncheckedBorderColor = tokens.borderStrong,
+            uncheckedIconColor = tokens.card,
             disabledCheckedThumbColor = tokens.onAccent.copy(alpha = 0.6f),
             disabledCheckedTrackColor = tokens.accent.copy(alpha = 0.45f),
             disabledCheckedIconColor = tokens.accent.copy(alpha = 0.6f),
             disabledUncheckedThumbColor = tokens.textSecondary.copy(alpha = 0.5f),
             disabledUncheckedTrackColor = tokens.control.copy(alpha = 0.6f),
+            disabledUncheckedIconColor = tokens.card,
             disabledUncheckedBorderColor = tokens.border
         )
     )

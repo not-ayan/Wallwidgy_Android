@@ -36,17 +36,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -73,7 +78,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -543,6 +552,7 @@ private fun EditorControlsPanel(
                 )
 
                 WheelSlider(
+                    label = activeTab,
                     value = activeDisplayValue,
                     onValueChange = onSliderChange,
                     onReset = onResetActiveTab,
@@ -584,68 +594,34 @@ private fun EditorControlsPanel(
                     }
                 }
 
-                if (effectConfig.effect != WallpaperEffect.None) {
+                val effect = effectConfig.effect
+                if (effect != WallpaperEffect.None) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Intensity",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary
-                            )
-                            Text(
-                                text = "${(effectConfig.intensity * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall.tabular,
-                                color = tokens.textPrimary
-                            )
-                        }
-                        Slider(
+                        EffectValueSlider(
+                            label = "Intensity",
                             value = effectConfig.intensity,
+                            percentRange = 5..100,
                             onValueChange = { onEffectChange(effectConfig.copy(intensity = it)) },
-                            valueRange = 0.05f..1f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = accentColor,
-                                activeTrackColor = accentColor,
-                                inactiveTrackColor = tokens.border
-                            )
+                            onReset = { onEffectChange(effectConfig.copy(intensity = effect.defaultIntensity)) },
+                            accentColor = accentColor
                         )
 
-                        if (effectConfig.effect.supportsScale) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = when (effectConfig.effect) {
-                                        WallpaperEffect.Waves -> "Wave density"
-                                        WallpaperEffect.Pixelate -> "Tile density"
-                                        WallpaperEffect.Hexagons -> "Hex density"
-                                        WallpaperEffect.Grid -> "Grid density"
-                                        WallpaperEffect.DotGrid -> "Dot density"
-                                        else -> "Scale"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.textSecondary
-                                )
-                                Text(
-                                    text = "${(effectConfig.scale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall.tabular,
-                                    color = tokens.textPrimary
-                                )
+                        if (effect.supportsScale) {
+                            val scaleLabel = when (effect) {
+                                WallpaperEffect.Waves -> "Wave density"
+                                WallpaperEffect.Pixelate -> "Tile density"
+                                WallpaperEffect.Hexagons -> "Hex density"
+                                WallpaperEffect.Grid -> "Grid density"
+                                WallpaperEffect.DotGrid -> "Dot density"
+                                else -> "Scale"
                             }
-                            Slider(
+                            EffectValueSlider(
+                                label = scaleLabel,
                                 value = effectConfig.scale,
+                                percentRange = 0..100,
                                 onValueChange = { onEffectChange(effectConfig.copy(scale = it)) },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = tokens.border
-                                )
+                                onReset = { onEffectChange(effectConfig.copy(scale = effect.defaultScale)) },
+                                accentColor = accentColor
                             )
                         }
                     }
@@ -891,7 +867,115 @@ private fun AdjustmentTabSelector(
 }
 
 @Composable
+private fun EffectValueSlider(
+    label: String,
+    value: Float,
+    percentRange: IntRange,
+    onValueChange: (Float) -> Unit,
+    onReset: () -> Unit,
+    accentColor: Color
+) {
+    val tokens = WallTheme.tokens
+    val percent = (value * 100).roundToInt()
+    var editing by remember(label) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+        TextButton(
+            onClick = { editing = true },
+            modifier = Modifier.semantics {
+                onClick(label = "Edit $label") {
+                    editing = true
+                    true
+                }
+            }
+        ) {
+            Text("$percent%", style = MaterialTheme.typography.labelSmall.tabular, color = tokens.textPrimary)
+        }
+    }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = percentRange.first / 100f..percentRange.last / 100f,
+        colors = SliderDefaults.colors(
+            thumbColor = accentColor,
+            activeTrackColor = accentColor,
+            inactiveTrackColor = tokens.border
+        )
+    )
+    if (editing) {
+        EditorValueDialog(
+            label = label,
+            value = percent,
+            range = percentRange,
+            suffix = "%",
+            onDismiss = { editing = false },
+            onApply = { onValueChange(it / 100f) },
+            onReset = onReset
+        )
+    }
+}
+
+@Composable
+private fun EditorValueDialog(
+    label: String,
+    value: Int,
+    range: IntRange,
+    onDismiss: () -> Unit,
+    onApply: (Int) -> Unit,
+    onReset: () -> Unit,
+    suffix: String = ""
+) {
+    var input by remember { mutableStateOf(value.toString()) }
+    val parsed = input.trim().toIntOrNull()?.takeIf { it in range }
+    val apply = {
+        parsed?.let {
+            onApply(it)
+            onDismiss()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(label) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("Value") },
+                    suffix = if (suffix.isEmpty()) null else ({ Text(suffix) }),
+                    supportingText = { Text("${range.first} to ${range.last}$suffix") },
+                    isError = parsed == null && input.isNotEmpty() && input != "-",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (range.first < 0) KeyboardType.Ascii else KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { apply() })
+                )
+                TextButton(
+                    onClick = {
+                        onReset()
+                        onDismiss()
+                    }
+                ) { Text("Reset") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { apply() }, enabled = parsed != null) { Text("Apply") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
 private fun WheelSlider(
+    label: String,
     value: Int,
     onValueChange: (Int) -> Unit,
     onReset: () -> Unit,
@@ -899,6 +983,7 @@ private fun WheelSlider(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
+    var editing by remember(label) { mutableStateOf(false) }
     var lastValue by remember { mutableIntStateOf(value) }
     var floatValue by remember { mutableFloatStateOf(value.toFloat()) }
 
@@ -927,10 +1012,18 @@ private fun WheelSlider(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
+                onClick = { editing = true },
                 shape = CircleShape,
                 color = tokens.card,
                 border = BorderStroke(1.dp, tokens.border),
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier
+                    .size(44.dp)
+                    .semantics {
+                        onClick(label = "Edit $label") {
+                            editing = true
+                            true
+                        }
+                    }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -1023,6 +1116,16 @@ private fun WheelSlider(
                 )
             }
         }
+    }
+    if (editing) {
+        EditorValueDialog(
+            label = label,
+            value = value,
+            range = -100..100,
+            onDismiss = { editing = false },
+            onApply = onValueChange,
+            onReset = onReset
+        )
     }
 }
 

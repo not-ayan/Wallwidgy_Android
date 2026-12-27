@@ -473,6 +473,7 @@ fun AutoWallpaperScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 WallSwitch(
+                    animateThumb = true,
                     checked = enabled,
                     onCheckedChange = { checked ->
                         viewModel.setRotationEnabled(context, checked)
@@ -1103,6 +1104,7 @@ private fun TargetScreensCard(
                         )
                     }
                     WallSwitch(
+                        animateThumb = true,
                         checked = separateScreens,
                         onCheckedChange = onToggleSeparateScreens
                     )
@@ -1827,6 +1829,7 @@ private fun RotationSwitchRow(
             )
         }
         WallSwitch(
+            animateThumb = true,
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange
