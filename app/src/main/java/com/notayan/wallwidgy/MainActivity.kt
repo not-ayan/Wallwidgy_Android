@@ -384,7 +384,9 @@ class MainActivity : ComponentActivity() {
                             { wallpaper -> openDetailWithSource(wallpaper, true) }
                         }
 
-                        val glassBackdrop = rememberGlassBackdrop(frostedGlassEnabled && !isDetailRoute)
+                        val homeBackdrop = rememberGlassBackdrop(frostedGlassEnabled && isHomeRoute)
+                        val routeBackdrop = rememberGlassBackdrop(frostedGlassEnabled && !isHomeRoute && !isDetailRoute)
+                        val glassBackdrop = if (isHomeRoute) homeBackdrop else routeBackdrop
 
                         val updateState by viewModel.updateState.collectAsState()
                         val hasUpdateAvailable = updateState is UpdateState.UpdateAvailable
@@ -416,7 +418,7 @@ class MainActivity : ComponentActivity() {
                                     NavHost(
                                         navController = navController,
                                         startDestination = WallDestination.Home.route,
-                                        modifier = glassBackdrop?.let { routeModifier.layerBackdrop(it) } ?: routeModifier,
+                                        modifier = routeBackdrop?.let { routeModifier.layerBackdrop(it) } ?: routeModifier,
                                         enterTransition = {
                                             wallEnterTransition(
                                                 fromRoute = initialState.destination.route,
@@ -457,6 +459,7 @@ class MainActivity : ComponentActivity() {
                                                     .background(tokens.bg)
                                             ) {
                                                 HomeScreen(
+                                                    backdrop = homeBackdrop,
                                                     viewModel = viewModel,
                                                     reselectSignal = homeReselectSignal,
                                                     isSearchExpanded = isSearchExpanded,
@@ -620,6 +623,7 @@ class MainActivity : ComponentActivity() {
                                     }
 
                                     InteractiveSearchModal(
+                                        backdrop = glassBackdrop,
                                         visible = isSearchExpanded && isHomeRoute && !isDetailRoute,
                                         viewModel = viewModel,
                                         onDismiss = { isSearchExpanded = false },
@@ -627,6 +631,7 @@ class MainActivity : ComponentActivity() {
                                     )
 
                                     CommunitySearchModal(
+                                        backdrop = glassBackdrop,
                                         visible = isCommunitySearchExpanded && isCommunityRoute && !isDetailRoute && isCommunitySignedIn,
                                         viewModel = viewModel,
                                         onDismiss = { isCommunitySearchExpanded = false },

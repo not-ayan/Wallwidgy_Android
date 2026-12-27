@@ -305,6 +305,7 @@ fun WallCircleIconButton(
     iconTint: Color = WallTheme.tokens.textPrimary,
     borderColor: Color = WallTheme.tokens.border
 ) {
+    val tokens = WallTheme.tokens
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -314,7 +315,9 @@ fun WallCircleIconButton(
     )
     Surface(
         shape = CircleShape,
-        color = containerColor,
+        color = if (tokens.frostedGlass && (containerColor == tokens.card || containerColor == tokens.control)) {
+            containerColor.copy(alpha = 0.58f)
+        } else containerColor,
         border = wallSurfaceBorder(borderColor, containerColor),
         modifier = modifier
             .size(size)

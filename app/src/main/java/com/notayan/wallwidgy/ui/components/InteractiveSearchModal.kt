@@ -93,6 +93,7 @@ import com.notayan.wallwidgy.ui.icons.Category
 import com.notayan.wallwidgy.ui.icons.Image
 import com.notayan.wallwidgy.ui.icons.ImageSearch
 import com.notayan.wallwidgy.ui.icons.WallIcons
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
@@ -155,6 +156,7 @@ internal fun filterInteractiveWallpapers(
 
 @Composable
 fun InteractiveSearchModal(
+    backdrop: LayerBackdrop? = null,
     visible: Boolean,
     viewModel: WallpaperViewModel,
     onDismiss: () -> Unit,
@@ -246,8 +248,8 @@ fun InteractiveSearchModal(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = tokens.card.copy(alpha = 0.98f),
-                border = BorderStroke(1.dp, tokens.borderStrong),
+                color = if (backdrop == null) tokens.card.copy(alpha = 0.98f) else Color.Transparent,
+                border = if (backdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .animateEnterExit(
@@ -284,6 +286,7 @@ fun InteractiveSearchModal(
                         indication = null,
                         onClick = {}
                     )
+                    .artworkGlass(backdrop, RoundedCornerShape(24.dp), broadSurface = true)
             ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Top search input bar

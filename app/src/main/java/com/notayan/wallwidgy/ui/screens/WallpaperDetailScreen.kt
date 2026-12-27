@@ -139,6 +139,10 @@ import coil.size.Scale
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.data.mainUrl
+import com.notayan.wallwidgy.ui.components.artworkGlass
+import com.notayan.wallwidgy.ui.components.captureGlass
+import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.components.VerticalScrollStateScrollbar
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
@@ -381,7 +385,9 @@ fun WallpaperDetailScreen(
             }
         }
     }
-    val displayAccentColor = metaAccentColor ?: extractedColor ?: tokens.accent
+    val displayAccentColor = if (tokens.frostedGlass) tokens.accent else {
+        metaAccentColor ?: extractedColor ?: tokens.accent
+    }
 
     DisposableEffect(isFullScreen) {
         val window = (view.context as? Activity)?.window
@@ -459,6 +465,8 @@ fun WallpaperDetailScreen(
         }
     }
 
+    val artworkBackdrop = rememberGlassBackdrop(tokens.frostedGlass)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -520,7 +528,7 @@ fun WallpaperDetailScreen(
                             showLikeAnimTrigger = true
                         },
                         onTap = { isFullScreen = true },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().captureGlass(artworkBackdrop, tokens.bg)
                     )
 
                     // Top Floating Controls on Left Pane
@@ -533,12 +541,14 @@ fun WallpaperDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FloatingDetailIconButton(
+                            backdrop = artworkBackdrop,
                             icon = WallIcons.ArrowBack,
                             contentDescription = "Back",
                             onClick = onBack
                         )
 
                         ResolutionPill(
+                            backdrop = artworkBackdrop,
                             resolution = formattedResolution,
                             isHdLoaded = showHdActive,
                             isHdLoading = isHdLoading,
@@ -550,11 +560,13 @@ fun WallpaperDetailScreen(
                         if (wallpapers.size > 1) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FloatingDetailIconButton(
+                                    backdrop = artworkBackdrop,
                                     icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = "Previous wallpaper",
                                     onClick = goPrev
                                 )
                                 FloatingDetailIconButton(
+                                    backdrop = artworkBackdrop,
                                     icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = "Next wallpaper",
                                     onClick = goNext
@@ -681,7 +693,7 @@ fun WallpaperDetailScreen(
                         isFullScreen = !isFullScreen
                     }
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().captureGlass(artworkBackdrop, tokens.bg)
             )
 
             // Floating Top Controls (fade smoothly away in fullscreen or when sheet covers viewport)
@@ -701,12 +713,14 @@ fun WallpaperDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FloatingDetailIconButton(
+                        backdrop = artworkBackdrop,
                         icon = WallIcons.ArrowBack,
                         contentDescription = "Back",
                         onClick = onBack
                     )
 
                     ResolutionPill(
+                        backdrop = artworkBackdrop,
                         resolution = formattedResolution,
                         isHdLoaded = showHdActive,
                         isHdLoading = isHdLoading,
@@ -716,6 +730,7 @@ fun WallpaperDetailScreen(
                     )
 
                     FloatingDetailIconButton(
+                        backdrop = artworkBackdrop,
                         icon = if (isFavorite) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                         contentDescription = "Favorite",
                         tint = if (isFavorite) displayAccentColor else Color.White,
@@ -742,13 +757,14 @@ fun WallpaperDetailScreen(
                         scale = 1f
                         offset = Offset.Zero
                     },
+                    modifier = Modifier.artworkGlass(artworkBackdrop, RoundedCornerShape(WallRadius.pill)),
                     shape = RoundedCornerShape(WallRadius.pill),
-                    color = Color(0x9E000000),
-                    border = BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.7f))
+                    color = if (artworkBackdrop == null) Color(0x9E000000) else Color.Transparent,
+                    border = if (artworkBackdrop == null) BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.7f)) else null
                 ) {
                     Text(
                         text = zoomLabel,
-                        color = Color.White,
+                        color = if (artworkBackdrop == null) Color.White else tokens.textPrimary,
                         style = MaterialTheme.typography.labelMedium.tabular,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
@@ -790,6 +806,7 @@ fun WallpaperDetailScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp))
                         .pointerInput(Unit) {
                             var dockDragY = 0f
                             detectDragGestures(
@@ -812,8 +829,8 @@ fun WallpaperDetailScreen(
                             onClick = { isSheetExpanded = true }
                         ),
                     shape = RoundedCornerShape(26.dp),
-                    color = tokens.card.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, tokens.borderStrong),
+                    color = if (artworkBackdrop == null) tokens.card.copy(alpha = 0.90f) else Color.Transparent,
+                    border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
                     shadowElevation = 0.dp
                 ) {
                     Column(
@@ -975,10 +992,10 @@ fun WallpaperDetailScreen(
                 }
 
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true),
                     shape = RoundedCornerShape(26.dp),
-                    color = tokens.card,
-                    border = BorderStroke(1.dp, tokens.borderStrong),
+                    color = if (artworkBackdrop == null) tokens.card else Color.Transparent,
+                    border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
                     shadowElevation = 0.dp
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -1657,11 +1674,18 @@ private fun WallpaperPreviewStage(
 
 @Composable
 private fun FloatingDetailIconButton(
+    backdrop: LayerBackdrop?,
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = Color.White
 ) {
+    val tokens = WallTheme.tokens
+    val iconTint = when {
+        backdrop == null -> tint
+        tint == Color.White -> tokens.textPrimary
+        else -> tokens.accent
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1670,7 +1694,7 @@ private fun FloatingDetailIconButton(
         label = "detail_icon_press"
     )
     val animatedTint by animateColorAsState(
-        targetValue = tint,
+        targetValue = iconTint,
         animationSpec = WallMotion.ColorSpring,
         label = "detail_icon_tint"
     )
@@ -1678,14 +1702,15 @@ private fun FloatingDetailIconButton(
         onClick = onClick,
         interactionSource = interactionSource,
         shape = CircleShape,
-        color = Color(0x75000000),
-        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+        color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
+        border = if (backdrop == null) BorderStroke(1.dp, Color(0x2EFFFFFF)) else null,
         modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, CircleShape)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1700,6 +1725,7 @@ private fun FloatingDetailIconButton(
 
 @Composable
 private fun ResolutionPill(
+    backdrop: LayerBackdrop?,
     resolution: String,
     isHdLoaded: Boolean,
     isHdLoading: Boolean,
@@ -1707,6 +1733,7 @@ private fun ResolutionPill(
     accentColor: Color,
     onToggleHd: () -> Unit
 ) {
+    val foreground = if (backdrop == null) Color.White else WallTheme.tokens.textPrimary
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1723,14 +1750,15 @@ private fun ResolutionPill(
         onClick = onToggleHd,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(WallRadius.pill),
-        color = Color(0x75000000),
-        border = BorderStroke(1.dp, borderColor),
+        color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
+        border = if (backdrop == null) BorderStroke(1.dp, borderColor) else null,
         modifier = Modifier
             .height(40.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, RoundedCornerShape(WallRadius.pill))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -1739,14 +1767,14 @@ private fun ResolutionPill(
         ) {
             Text(
                 text = resolution,
-                color = Color.White,
+                color = foreground,
                 style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Medium)
             )
             Box(
                 modifier = Modifier
                     .width(1.dp)
                     .height(14.dp)
-                    .background(Color(0x38FFFFFF))
+                    .background(foreground.copy(alpha = 0.22f))
             )
             if (isHdLoading) {
                 CircularProgressIndicator(

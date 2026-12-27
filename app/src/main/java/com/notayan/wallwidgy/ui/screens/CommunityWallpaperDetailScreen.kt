@@ -128,6 +128,10 @@ import com.notayan.wallwidgy.community.formatFileSize
 import com.notayan.wallwidgy.community.needsAuthHeaderForUrl
 import com.notayan.wallwidgy.community.parseHexColorOrNull
 import com.notayan.wallwidgy.community.resolveMediaUrl
+import com.notayan.wallwidgy.ui.components.artworkGlass
+import com.notayan.wallwidgy.ui.components.captureGlass
+import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
 import com.notayan.wallwidgy.ui.components.WallHairlineCard
@@ -339,7 +343,8 @@ fun CommunityWallpaperDetailScreen(
         isHdLoading = false
     }
 
-    val displayAccentColor = remember(current.primaryColors, tokens.accent) {
+    val displayAccentColor = remember(current.primaryColors, tokens.accent, tokens.frostedGlass) {
+        if (tokens.frostedGlass) return@remember tokens.accent
         current.primaryColors.firstNotNullOfOrNull { parseHexColorOrNull(it)?.let { c -> Color(c) } }
             ?: tokens.accent
     }
@@ -370,6 +375,8 @@ fun CommunityWallpaperDetailScreen(
     }
 
     val expandedDockHeight = (config.screenHeightDp * 0.72f).dp.coerceIn(400.dp, 640.dp)
+
+    val artworkBackdrop = rememberGlassBackdrop(tokens.frostedGlass)
 
     Box(
         modifier = Modifier
@@ -425,7 +432,7 @@ fun CommunityWallpaperDetailScreen(
                             }
                         },
                         onTap = { isFullScreen = true },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().captureGlass(artworkBackdrop, Color.Black)
                     )
 
                     // Top Floating Controls on Left Stage
@@ -438,11 +445,13 @@ fun CommunityWallpaperDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CommunityFloatingIconButton(
+                            backdrop = artworkBackdrop,
                             icon = WallIcons.ArrowBack,
                             contentDescription = "Back",
                             onClick = onBack
                         )
                         CommunityResolutionPill(
+                            backdrop = artworkBackdrop,
                             resolution = "${current.width} × ${current.height}",
                             isHdLoaded = isHdLoaded,
                             isHdLoading = isHdLoading,
@@ -451,12 +460,14 @@ fun CommunityWallpaperDetailScreen(
                         if (items.size > 1) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 CommunityFloatingIconButton(
+                                    backdrop = artworkBackdrop,
                                     icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = "Previous",
                                     enabled = currentIndex > 0,
                                     onClick = goPrev
                                 )
                                 CommunityFloatingIconButton(
+                                    backdrop = artworkBackdrop,
                                     icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = "Next",
                                     enabled = currentIndex < items.lastIndex,
@@ -637,7 +648,7 @@ fun CommunityWallpaperDetailScreen(
                         if (isSheetExpanded) isSheetExpanded = false
                         else isFullScreen = !isFullScreen
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().captureGlass(artworkBackdrop, Color.Black)
                 )
 
                 // Top Floating Controls
@@ -657,12 +668,14 @@ fun CommunityWallpaperDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         CommunityFloatingIconButton(
+                            backdrop = artworkBackdrop,
                             icon = WallIcons.ArrowBack,
                             contentDescription = "Back",
                             onClick = onBack
                         )
 
                         CommunityResolutionPill(
+                            backdrop = artworkBackdrop,
                             resolution = "${current.width} × ${current.height}",
                             isHdLoaded = isHdLoaded,
                             isHdLoading = isHdLoading,
@@ -671,6 +684,7 @@ fun CommunityWallpaperDetailScreen(
 
                         if (current.status == "approved") {
                             CommunityFloatingIconButton(
+                                backdrop = artworkBackdrop,
                                 icon = if (current.likedByMe) WallIcons.HeartFilled else WallIcons.HeartOutlined,
                                 contentDescription = if (current.likedByMe) "Unlike" else "Like",
                                 tint = if (current.likedByMe) displayAccentColor else Color.White,
@@ -697,13 +711,14 @@ fun CommunityWallpaperDetailScreen(
                             scale = 1f
                             offset = Offset.Zero
                         },
-                        shape = RoundedCornerShape(WallRadius.pill),
-                        color = Color(0x9E000000),
-                        border = BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.7f))
+                        modifier = Modifier.artworkGlass(artworkBackdrop, RoundedCornerShape(WallRadius.pill)),
+                    shape = RoundedCornerShape(WallRadius.pill),
+                        color = if (artworkBackdrop == null) Color(0x9E000000) else Color.Transparent,
+                        border = if (artworkBackdrop == null) BorderStroke(1.dp, displayAccentColor.copy(alpha = 0.7f)) else null
                     ) {
                         Text(
                             text = zoomLabel,
-                            color = Color.White,
+                            color = if (artworkBackdrop == null) Color.White else tokens.textPrimary,
                             style = MaterialTheme.typography.labelMedium.tabular,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
@@ -745,6 +760,7 @@ fun CommunityWallpaperDetailScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp))
                             .pointerInput(Unit) {
                                 var dockDragY = 0f
                                 detectDragGestures(
@@ -767,8 +783,8 @@ fun CommunityWallpaperDetailScreen(
                                 onClick = { isSheetExpanded = true }
                             ),
                         shape = RoundedCornerShape(26.dp),
-                        color = tokens.card.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, tokens.borderStrong),
+                        color = if (artworkBackdrop == null) tokens.card.copy(alpha = 0.92f) else Color.Transparent,
+                        border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
                         shadowElevation = 0.dp
                     ) {
                         Column(
@@ -907,10 +923,10 @@ fun CommunityWallpaperDetailScreen(
                     }
 
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true),
                         shape = RoundedCornerShape(26.dp),
-                        color = tokens.card,
-                        border = BorderStroke(1.dp, tokens.borderStrong),
+                        color = if (artworkBackdrop == null) tokens.card else Color.Transparent,
+                        border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
                         shadowElevation = 0.dp
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1591,12 +1607,19 @@ private fun CommunityEditorialDetailsBody(
 
 @Composable
 private fun CommunityFloatingIconButton(
+    backdrop: LayerBackdrop?,
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = Color.White,
     enabled: Boolean = true
 ) {
+    val tokens = WallTheme.tokens
+    val iconTint = when {
+        backdrop == null -> tint
+        tint == Color.White -> tokens.textPrimary
+        else -> tokens.accent
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1605,7 +1628,7 @@ private fun CommunityFloatingIconButton(
         label = "comm_float_press"
     )
     val animatedTint by animateColorAsState(
-        targetValue = if (enabled) tint else tint.copy(alpha = 0.38f),
+        targetValue = if (enabled) iconTint else iconTint.copy(alpha = 0.38f),
         animationSpec = WallMotion.ColorSpring,
         label = "comm_float_tint"
     )
@@ -1614,14 +1637,15 @@ private fun CommunityFloatingIconButton(
         enabled = enabled,
         interactionSource = interactionSource,
         shape = CircleShape,
-        color = Color(0x75000000),
-        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+        color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
+        border = if (backdrop == null) BorderStroke(1.dp, Color(0x2EFFFFFF)) else null,
         modifier = Modifier
             .size(40.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .artworkGlass(backdrop, CircleShape)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1636,11 +1660,13 @@ private fun CommunityFloatingIconButton(
 
 @Composable
 private fun CommunityResolutionPill(
+    backdrop: LayerBackdrop?,
     resolution: String,
     isHdLoaded: Boolean,
     isHdLoading: Boolean,
     accentColor: Color
 ) {
+    val foreground = if (backdrop == null) Color.White else WallTheme.tokens.textPrimary
     val borderColor by animateColorAsState(
         targetValue = if (isHdLoaded) accentColor.copy(alpha = 0.65f) else Color(0x2EFFFFFF),
         animationSpec = WallMotion.ColorSpring,
@@ -1648,9 +1674,9 @@ private fun CommunityResolutionPill(
     )
     Surface(
         shape = RoundedCornerShape(WallRadius.pill),
-        color = Color(0x75000000),
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.height(40.dp)
+        color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
+        border = if (backdrop == null) BorderStroke(1.dp, borderColor) else null,
+        modifier = Modifier.height(40.dp).artworkGlass(backdrop, RoundedCornerShape(WallRadius.pill))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -1659,25 +1685,25 @@ private fun CommunityResolutionPill(
         ) {
             Text(
                 text = resolution,
-                color = Color.White,
+                color = foreground,
                 style = MaterialTheme.typography.labelMedium.tabular.copy(fontWeight = FontWeight.Medium)
             )
             Box(
                 modifier = Modifier
                     .width(1.dp)
                     .height(14.dp)
-                    .background(Color(0x38FFFFFF))
+                    .background(foreground.copy(alpha = 0.22f))
             )
             if (isHdLoading) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = foreground,
                     strokeWidth = 1.5.dp,
                     modifier = Modifier.size(12.dp)
                 )
             } else {
                 Text(
                     text = if (isHdLoaded) "HD" else "SD",
-                    color = if (isHdLoaded) accentColor else Color.White.copy(alpha = 0.72f),
+                    color = if (isHdLoaded) accentColor else foreground.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
                 )
             }

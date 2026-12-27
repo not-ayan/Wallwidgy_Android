@@ -99,6 +99,7 @@ private fun CategoryPill(
         overHero && selected -> HeroPillSelectedBg
         overHero -> HeroPillBg
         selected -> tokens.accent
+        tokens.frostedGlass -> tokens.card.copy(alpha = 0.38f)
         else -> tokens.card
     }
     val targetBorder = when {

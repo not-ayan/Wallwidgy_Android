@@ -108,6 +108,9 @@ import coil.size.Precision
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.ui.components.artworkGlass
+import com.notayan.wallwidgy.ui.components.captureGlass
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.components.CategoryBar
 import com.notayan.wallwidgy.ui.components.VerticalStaggeredGridScrollbar
 import com.notayan.wallwidgy.ui.components.WallBackToTopButton
@@ -138,6 +141,7 @@ private val HeroSelectedFg = Color(0xFF10120E)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    backdrop: LayerBackdrop? = null,
     viewModel: WallpaperViewModel,
     reselectSignal: Int = 0,
     isSearchExpanded: Boolean = false,
@@ -256,7 +260,7 @@ fun HomeScreen(
                         .padding(top = topChromeHeightDp)
                 )
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().captureGlass(backdrop, WallTheme.tokens.bg)
         ) {
             when (uiState) {
                 is UiState.Loading -> {
@@ -399,6 +403,7 @@ fun HomeScreen(
         }
 
         HomeTopNavigationOverlay(
+            backdrop = backdrop,
             showHero = showHero,
             isGridScrolledOverHeroState = isGridScrolledOverHeroState,
             isWide = layout.isWide,
@@ -446,6 +451,7 @@ fun HomeScreen(
 
 @Composable
 private fun HomeTopNavigationOverlay(
+    backdrop: LayerBackdrop?,
     showHero: Boolean,
     isGridScrolledOverHeroState: State<Boolean>,
     isWide: Boolean,
@@ -474,7 +480,7 @@ private fun HomeTopNavigationOverlay(
 ) {
     val tokens = WallTheme.tokens
     val haptic = LocalHapticFeedback.current
-    val isOverHero = showHero && isGridScrolledOverHeroState.value
+    val isOverHero = backdrop == null && showHero && isGridScrolledOverHeroState.value
 
     // Animates in Draw phase only (zero recomposition during fade transition)
     val solidBackdropAnim = remember { Animatable(if (isOverHero) 0f else 1f) }
@@ -489,6 +495,7 @@ private fun HomeTopNavigationOverlay(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { onHeightChanged(it.height) }
+            .artworkGlass(backdrop, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), broadSurface = true)
             .drawWithCache {
                 val heroGradient = Brush.verticalGradient(
                     0.0f to Color(0x88000000),
@@ -508,6 +515,7 @@ private fun HomeTopNavigationOverlay(
                     endY = size.height
                 )
                 onDrawBehind {
+                    if (backdrop != null) return@onDrawBehind
                     val solidAlpha = solidBackdropAnim.value
                     if (solidAlpha < 0.99f) {
                         drawRect(brush = heroGradient, alpha = 1f - solidAlpha)
@@ -1146,7 +1154,11 @@ private fun OrientationControlPill(
         label = "orient_pill_slide"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (overHero) Color(0x52000000) else tokens.card.copy(alpha = 0.94f),
+        targetValue = when {
+            overHero -> Color(0x52000000)
+            tokens.frostedGlass -> tokens.card.copy(alpha = 0.38f)
+            else -> tokens.card.copy(alpha = 0.94f)
+        },
         animationSpec = WallMotion.ColorSpring,
         label = "orient_container_bg"
     )

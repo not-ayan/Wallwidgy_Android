@@ -300,6 +300,7 @@ fun WallpaperEditor(
                     )
                 )
             }
+            val previewBackdrop = rememberGlassBackdrop(tokens.frostedGlass)
             val fullPreviewBitmap = if (isComparingOriginal) {
                 sharpImageBitmap
             } else {
@@ -335,22 +336,23 @@ fun WallpaperEditor(
                         contentDescription = "Fullscreen preview",
                         contentScale = ContentScale.Crop,
                         colorFilter = colorFilter,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().captureGlass(previewBackdrop)
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(WallRadius.pill),
-                    color = Color.Black.copy(alpha = 0.56f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    color = if (previewBackdrop == null) Color.Black.copy(alpha = 0.56f) else Color.Transparent,
+                    border = if (previewBackdrop == null) BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)) else null,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(bottom = 22.dp)
+                        .artworkGlass(previewBackdrop, RoundedCornerShape(WallRadius.pill))
                 ) {
                     Text(
                         text = if (isComparingOriginal) "Original" else "Tap to exit fullscreen",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White,
+                        color = if (previewBackdrop == null) Color.White else tokens.textPrimary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
