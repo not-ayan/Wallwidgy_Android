@@ -1,5 +1,7 @@
 package com.notayan.wallwidgy.ui.screens
 
+import android.os.Build
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -1371,6 +1373,7 @@ private fun AppearanceSection(
     val tokens = WallTheme.tokens
     val coroutineScope = rememberCoroutineScope()
 
+    val frostedGlassEnabled by viewModel.frostedGlassEnabled.collectAsState()
     val currentMonetEnabled by viewModel.monetEnabled.collectAsState()
     val currentAccentColor by viewModel.customAccentColor.collectAsState()
     val recentColors by viewModel.recentColors.collectAsState()
@@ -1393,6 +1396,18 @@ private fun AppearanceSection(
 
         WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SettingsToggleRow(
+                    title = "Frosted glass",
+                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "Blur wallpapers behind the floating navigation and search controls."
+                    } else {
+                        "Use tinted surfaces for the floating navigation and search controls."
+                    },
+                    checked = frostedGlassEnabled,
+                    onCheckedChange = viewModel::setFrostedGlassEnabled
+                )
+                WallHairlineDivider()
+
                 SettingsToggleRow(
                     title = "Dynamic color (Monet)",
                     subtitle = "Derive accent color from system wallpaper on Android 12+.",

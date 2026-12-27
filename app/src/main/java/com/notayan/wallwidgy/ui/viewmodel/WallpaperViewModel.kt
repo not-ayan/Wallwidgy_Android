@@ -186,6 +186,9 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val enabledCustomIndices = favoritesRepository.enabledCustomIndices
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    val frostedGlassEnabled = favoritesRepository.frostedGlassEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val monetEnabled = favoritesRepository.monetEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -1003,6 +1006,10 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun getScrollPosition(key: String): Pair<Int, Int>? {
         return scrollPositions[key]
+    }
+
+    fun setFrostedGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch { favoritesRepository.setFrostedGlassEnabled(enabled) }
     }
 
     suspend fun saveThemeSettings(monetEnabled: Boolean, accentColor: Int) {

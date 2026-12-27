@@ -83,6 +83,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -108,6 +109,9 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.diagnostics.CrashLogEntry
 import com.notayan.wallwidgy.diagnostics.CrashReporter
 import com.notayan.wallwidgy.repository.FavoritesRepository
+import com.notayan.wallwidgy.ui.components.GlassBackdrop
+import com.notayan.wallwidgy.ui.components.frostedBackdrop
+import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
 import com.notayan.wallwidgy.ui.components.CommunitySearchModal
 import com.notayan.wallwidgy.ui.components.CrashRecoveryDialog
 import com.notayan.wallwidgy.ui.components.InteractiveSearchModal
@@ -374,6 +378,9 @@ class MainActivity : ComponentActivity() {
                             { wallpaper -> openDetailWithSource(wallpaper, true) }
                         }
 
+                        val frostedGlassEnabled by viewModel.frostedGlassEnabled.collectAsState()
+                        val glassBackdrop = rememberGlassBackdrop(frostedGlassEnabled && !isDetailRoute)
+
                         val updateState by viewModel.updateState.collectAsState()
                         val hasUpdateAvailable = updateState is UpdateState.UpdateAvailable
                         val settingsHintSeen by viewModel.settingsHintSeen.collectAsState()
@@ -400,10 +407,13 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxSize()
                                         .padding(innerPadding)
                                 ) {
+                                    val routeModifier = Modifier.fillMaxSize()
                                     NavHost(
                                         navController = navController,
                                         startDestination = WallDestination.Home.route,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = glassBackdrop?.let {
+                                            with(it) { routeModifier.recordBackdrop() }
+                                        } ?: routeModifier,
                                         enterTransition = {
                                             wallEnterTransition(
                                                 fromRoute = initialState.destination.route,
@@ -646,6 +656,8 @@ class MainActivity : ComponentActivity() {
                                             horizontalArrangement = Arrangement.Center
                                         ) {
                                             FloatingBottomPillNav(
+                                                frostedGlass = frostedGlassEnabled,
+                                                backdrop = glassBackdrop,
                                                 currentRoute = currentRoute,
                                                 onDestinationClick = { dest -> navigateTopLevel(dest.route) },
                                                 modifier = Modifier.weight(1f, fill = false)
@@ -668,6 +680,8 @@ class MainActivity : ComponentActivity() {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Spacer(Modifier.width(10.dp))
                                                     FloatingBottomSearchButton(
+                                                        frostedGlass = frostedGlassEnabled,
+                                                        backdrop = glassBackdrop,
                                                         onClick = {
                                                             if (isCommunityRoute) {
                                                                 isCommunitySearchExpanded = true
@@ -855,8 +869,29 @@ private fun SettingsDiscoveryHintBanner(
     }
 }
 
+private fun navigationSurfaceAlpha(frostedGlass: Boolean, backdrop: GlassBackdrop?): Float = when {
+    !frostedGlass -> 0.94f
+    backdrop == null -> 0.88f
+    else -> 0.76f
+}
+
+@Composable
+private fun navigationSurfaceBorder(frostedGlass: Boolean): BorderStroke {
+    val border = WallTheme.tokens.borderStrong
+    return if (frostedGlass) {
+        BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), border))
+        )
+    } else {
+        BorderStroke(1.dp, border)
+    }
+}
+
 @Composable
 private fun FloatingBottomSearchButton(
+    frostedGlass: Boolean,
+    backdrop: GlassBackdrop?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -876,10 +911,11 @@ private fun FloatingBottomSearchButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-            },
+            }
+            .frostedBackdrop(backdrop, CircleShape),
         shape = CircleShape,
-        color = tokens.card.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, tokens.borderStrong),
+        color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
+        border = navigationSurfaceBorder(frostedGlass),
         shadowElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -895,6 +931,8 @@ private fun FloatingBottomSearchButton(
 
 @Composable
 private fun FloatingBottomPillNav(
+    frostedGlass: Boolean,
+    backdrop: GlassBackdrop?,
     currentRoute: String?,
     onDestinationClick: (WallDestination) -> Unit,
     modifier: Modifier = Modifier
@@ -922,14 +960,16 @@ private fun FloatingBottomPillNav(
         label = "navIndicatorSlide"
     )
 
+    val shape = RoundedCornerShape(WallRadius.pill)
     Surface(
         modifier = modifier
             .widthIn(min = 264.dp, max = 312.dp)
             .fillMaxWidth()
-            .height(56.dp),
-        shape = RoundedCornerShape(WallRadius.pill),
-        color = tokens.card.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, tokens.borderStrong),
+            .height(56.dp)
+            .frostedBackdrop(backdrop, shape),
+        shape = shape,
+        color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
+        border = navigationSurfaceBorder(frostedGlass),
         shadowElevation = 0.dp
     ) {
         Layout(
