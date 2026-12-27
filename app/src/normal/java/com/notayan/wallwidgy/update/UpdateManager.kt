@@ -64,7 +64,10 @@ object UpdateManager {
         assets: List<GitHubAsset>,
         supportedAbis: Array<String> = Build.SUPPORTED_ABIS
     ): GitHubAsset? {
-        val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        val apkAssets = assets.filter {
+            it.name.endsWith(".apk", ignoreCase = true) &&
+                !it.name.contains("fdroid", ignoreCase = true)
+        }
         if (apkAssets.isEmpty()) return null
         for (abi in supportedAbis) {
             if (abi.isBlank()) continue
