@@ -109,7 +109,8 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.diagnostics.CrashLogEntry
 import com.notayan.wallwidgy.diagnostics.CrashReporter
 import com.notayan.wallwidgy.repository.FavoritesRepository
-import com.notayan.wallwidgy.ui.components.GlassBackdrop
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
+import com.notayan.wallwidgy.ui.components.backdrop.backdrops.layerBackdrop
 import com.notayan.wallwidgy.ui.components.frostedBackdrop
 import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
 import com.notayan.wallwidgy.ui.components.CommunitySearchModal
@@ -411,9 +412,7 @@ class MainActivity : ComponentActivity() {
                                     NavHost(
                                         navController = navController,
                                         startDestination = WallDestination.Home.route,
-                                        modifier = glassBackdrop?.let {
-                                            with(it) { routeModifier.recordBackdrop() }
-                                        } ?: routeModifier,
+                                        modifier = glassBackdrop?.let { routeModifier.layerBackdrop(it) } ?: routeModifier,
                                         enterTransition = {
                                             wallEnterTransition(
                                                 fromRoute = initialState.destination.route,
@@ -869,10 +868,10 @@ private fun SettingsDiscoveryHintBanner(
     }
 }
 
-private fun navigationSurfaceAlpha(frostedGlass: Boolean, backdrop: GlassBackdrop?): Float = when {
+private fun navigationSurfaceAlpha(frostedGlass: Boolean, backdrop: LayerBackdrop?): Float = when {
     !frostedGlass -> 0.94f
     backdrop == null -> 0.88f
-    else -> 0.76f
+    else -> 0f
 }
 
 @Composable
@@ -891,7 +890,7 @@ private fun navigationSurfaceBorder(frostedGlass: Boolean): BorderStroke {
 @Composable
 private fun FloatingBottomSearchButton(
     frostedGlass: Boolean,
-    backdrop: GlassBackdrop?,
+    backdrop: LayerBackdrop?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -912,10 +911,10 @@ private fun FloatingBottomSearchButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .frostedBackdrop(backdrop, CircleShape),
+            .frostedBackdrop(backdrop, CircleShape, tokens.card),
         shape = CircleShape,
         color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
-        border = navigationSurfaceBorder(frostedGlass),
+        border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -932,7 +931,7 @@ private fun FloatingBottomSearchButton(
 @Composable
 private fun FloatingBottomPillNav(
     frostedGlass: Boolean,
-    backdrop: GlassBackdrop?,
+    backdrop: LayerBackdrop?,
     currentRoute: String?,
     onDestinationClick: (WallDestination) -> Unit,
     modifier: Modifier = Modifier
@@ -966,10 +965,10 @@ private fun FloatingBottomPillNav(
             .widthIn(min = 264.dp, max = 312.dp)
             .fillMaxWidth()
             .height(56.dp)
-            .frostedBackdrop(backdrop, shape),
+            .frostedBackdrop(backdrop, shape, tokens.card),
         shape = shape,
         color = tokens.card.copy(alpha = navigationSurfaceAlpha(frostedGlass, backdrop)),
-        border = navigationSurfaceBorder(frostedGlass),
+        border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
         Layout(

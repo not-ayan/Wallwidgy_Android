@@ -1,0 +1,9 @@
+Backdrop rendering source
+
+Copyright 2025 Kyant0
+Licensed under the Apache License, Version 2.0 (see APACHE-2.0.txt).
+Upstream: https://github.com/Kyant0/backdrop
+
+Imported from the Android port in TeamBitChord/BitChord, revision
+7709344e7a1210945693155a7d61649e04b7bb0e, under the per-file Apache-2.0 notices.
+Wallwidgy uses a subset of the port and renames its Kotlin package.
