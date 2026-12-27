@@ -5,7 +5,6 @@ import android.app.WallpaperManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
@@ -83,7 +82,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,7 +100,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -140,7 +137,6 @@ import com.notayan.wallwidgy.worker.extractFolderDisplayName
 import com.notayan.wallwidgy.worker.listFolderImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
 import java.io.FileInputStream
@@ -198,45 +194,82 @@ fun AutoWallpaperScreen(
         mutableStateOf(hasWallpaperReadPermission(context))
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) {
-        hasStoragePermission = hasWallpaperReadPermission(context)
-        if (hasStoragePermission) {
-            viewModel.invalidateSystemWallpaperPreviews()
+    var pendingBackup by rememberSaveable { mutableStateOf(false) }
+    var notificationGranted by remember { mutableStateOf(context.canPostNotifications()) }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationGranted = granted
+        viewModel.setRotationShowNotification(granted)
+    }
+    val toggleNotifications: (Boolean) -> Unit = { checked ->
+        if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !context.canPostNotifications()
+        ) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setRotationShowNotification(checked)
         }
     }
 
     var previewRefreshTick by remember { mutableIntStateOf(0) }
+    fun refreshWallpaperAccess() {
+        val permitted = hasWallpaperReadPermission(context)
+        if (permitted != hasStoragePermission) {
+            hasStoragePermission = permitted
+            viewModel.invalidateSystemWallpaperPreviews()
+            previewRefreshTick++
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val nowPermitted = hasWallpaperReadPermission(context)
-                if (nowPermitted && !hasStoragePermission) {
-                    hasStoragePermission = true
-                    viewModel.invalidateSystemWallpaperPreviews()
-                    previewRefreshTick++
-                } else {
-                    hasStoragePermission = nowPermitted
-                }
+                notificationGranted = context.canPostNotifications()
+                refreshWallpaperAccess()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val requestWallpaperPreviewPermission: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val appIntent = Intent(
+    fun finishAccessRequest() {
+        refreshWallpaperAccess()
+        if (!hasStoragePermission) {
+            pendingBackup = false
+            Toast.makeText(context, "Wallpaper access was not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val allFilesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { finishAccessRequest() }
+    fun requestAllFilesIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Environment.isExternalStorageManager()) {
+            val intent = Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 Uri.parse("package:${context.packageName}")
             )
-            val fallbackIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-            runCatching { context.startActivity(appIntent) }
-                .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+            runCatching { allFilesLauncher.launch(intent) }.recoverCatching {
+                allFilesLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }.onFailure { finishAccessRequest() }
         } else {
-            permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            finishAccessRequest()
+        }
+    }
+    val mediaLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (context.hasPermission(wallpaperMediaPermission())) requestAllFilesIfNeeded()
+        else finishAccessRequest()
+    }
+    val requestWallpaperPreviewPermission: () -> Unit = {
+        val media = wallpaperMediaPermission()
+        when {
+            context.hasPermission(media) -> requestAllFilesIfNeeded()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                mediaLauncher.launch(arrayOf(media, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
+            else -> mediaLauncher.launch(arrayOf(media))
         }
     }
 
@@ -270,34 +303,31 @@ fun AutoWallpaperScreen(
 
     var isWpLoading by remember { mutableStateOf(true) }
     var isSavingCurrentWallpapers by remember { mutableStateOf(false) }
-    val saveScope = rememberCoroutineScope()
-
+    val withGalleryAccess = rememberGalleryWriteRequest()
     val saveCurrentWallpapers: () -> Unit = {
-        if (!isSavingCurrentWallpapers) {
-            if (!hasStoragePermission && cachedPreviews?.first == null) {
-                Toast.makeText(
-                    context,
-                    "Allow access so Wallwidgy can read your current wallpapers",
-                    Toast.LENGTH_SHORT
-                ).show()
-                requestWallpaperPreviewPermission()
-            } else {
-                isSavingCurrentWallpapers = true
-                saveScope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        saveCurrentSystemWallpapers(context.applicationContext)
-                    }
-                    isSavingCurrentWallpapers = false
-                    Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
-                    if (result.needsPermission) {
-                        requestWallpaperPreviewPermission()
-                    }
-                }
+        withGalleryAccess {
+            pendingBackup = true
+            if (!hasWallpaperReadPermission(context)) requestWallpaperPreviewPermission()
+        }
+    }
+    LaunchedEffect(pendingBackup, hasStoragePermission) {
+        if (pendingBackup && hasStoragePermission) {
+            isSavingCurrentWallpapers = true
+            val result = withContext(Dispatchers.IO) {
+                saveCurrentSystemWallpapers(context.applicationContext)
             }
+            pendingBackup = false
+            isSavingCurrentWallpapers = false
+            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
         }
     }
 
     LaunchedEffect(hasStoragePermission, lastTime, previewRefreshTick, cachedPreviews == null) {
+        if (!hasStoragePermission) {
+            viewModel.invalidateSystemWallpaperPreviews()
+            isWpLoading = false
+            return@LaunchedEffect
+        }
         if (cachedPreviews?.first != null && previewRefreshTick == 0 && lastTime == 0L) {
             isWpLoading = false
             return@LaunchedEffect
@@ -331,9 +361,8 @@ fun AutoWallpaperScreen(
     val homeFallbackModel = remember(lastFile, catalogWallpapers) {
         resolveLastPreviewModel(lastFile, catalogWallpapers)
     }
-    val lockFallbackModel = remember(lastLockFile, lastFile, separateScreens, catalogWallpapers) {
-        val lockKey = if (separateScreens && !lastLockFile.isNullOrBlank()) lastLockFile else lastFile
-        resolveLastPreviewModel(lockKey, catalogWallpapers)
+    val lockFallbackModel = remember(lastLockFile, catalogWallpapers) {
+        resolveLastPreviewModel(lastLockFile, catalogWallpapers)
     }
 
     var isCustomMode by rememberSaveable { mutableStateOf(duration !in PresetHourSet) }
@@ -445,7 +474,10 @@ fun AutoWallpaperScreen(
             ) {
                 WallSwitch(
                     checked = enabled,
-                    onCheckedChange = { viewModel.setRotationEnabled(context, it) }
+                    onCheckedChange = { checked ->
+                        viewModel.setRotationEnabled(context, checked)
+                        if (checked && showNotification && !notificationGranted) toggleNotifications(true)
+                    }
                 )
                 if (!layout.isWide) {
                     Box(contentAlignment = Alignment.TopEnd) {
@@ -495,7 +527,7 @@ fun AutoWallpaperScreen(
                             .padding(bottom = 104.dp + navBottomInset),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (!hasStoragePermission && homeWallpaperBitmap == null && homeFallbackModel == null) {
+                        if (!hasStoragePermission) {
                             PermissionPromptCard(onGrant = requestWallpaperPreviewPermission)
                         }
                         TargetScreensCard(
@@ -566,12 +598,12 @@ fun AutoWallpaperScreen(
                                 order = order,
                                 wifiOnly = wifiOnly,
                                 chargingOnly = chargingOnly,
-                                showNotification = showNotification,
+                                showNotification = showNotification && notificationGranted,
                                 isFolderMode = mode == "folder",
                                 onSelectOrder = viewModel::setRotationOrder,
                                 onToggleWifiOnly = { viewModel.setRotationWifiOnly(context, it) },
                                 onToggleChargingOnly = { viewModel.setRotationChargingOnly(context, it) },
-                                onToggleShowNotification = viewModel::setRotationShowNotification
+                                onToggleShowNotification = toggleNotifications
                             )
 
                             WallPrimaryPillButton(
@@ -603,7 +635,7 @@ fun AutoWallpaperScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    if (!hasStoragePermission && homeWallpaperBitmap == null && homeFallbackModel == null) {
+                    if (!hasStoragePermission) {
                         PermissionPromptCard(onGrant = requestWallpaperPreviewPermission)
                     }
 
@@ -659,12 +691,12 @@ fun AutoWallpaperScreen(
                         order = order,
                         wifiOnly = wifiOnly,
                         chargingOnly = chargingOnly,
-                        showNotification = showNotification,
+                        showNotification = showNotification && notificationGranted,
                         isFolderMode = mode == "folder",
                         onSelectOrder = viewModel::setRotationOrder,
                         onToggleWifiOnly = { viewModel.setRotationWifiOnly(context, it) },
                         onToggleChargingOnly = { viewModel.setRotationChargingOnly(context, it) },
-                        onToggleShowNotification = viewModel::setRotationShowNotification
+                        onToggleShowNotification = toggleNotifications
                     )
 
                     if (enabled || !lastError.isNullOrBlank()) {
@@ -688,16 +720,21 @@ fun AutoWallpaperScreen(
     }
 }
 
-private fun hasWallpaperReadPermission(context: android.content.Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Environment.isExternalStorageManager()
-    } else {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-}
+private fun Context.canPostNotifications() =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+
+private fun wallpaperMediaPermission() =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES
+    else Manifest.permission.READ_EXTERNAL_STORAGE
+
+private fun hasWallpaperReadPermission(context: Context) = wallpaperAccessGranted(
+    sdk = Build.VERSION.SDK_INT,
+    mediaGranted = context.hasPermission(wallpaperMediaPermission()),
+    allFilesGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+)
+
+internal fun wallpaperAccessGranted(sdk: Int, mediaGranted: Boolean, allFilesGranted: Boolean) =
+    mediaGranted && (sdk < Build.VERSION_CODES.TIRAMISU || allFilesGranted)
 
 private fun loadSystemWallpaperPreviews(appContext: android.content.Context): Pair<ImageBitmap?, ImageBitmap?> {
     val wm = WallpaperManager.getInstance(appContext)
@@ -736,7 +773,10 @@ private fun loadSystemWallpaperPreviews(appContext: android.content.Context): Pa
             }
             else -> null
         }
-    }.getOrNull() ?: homeBitmap
+    }.getOrNull() ?: homeBitmap.takeIf {
+        // A negative lock ID means Android shares the home wallpaper.
+        runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrNull() == -1
+    }
 
     return homeBitmap to lockBitmap
 }
@@ -763,7 +803,7 @@ private fun PermissionPromptCard(onGrant: () -> Unit) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        "Allow file access so Android lets WallWidgy read your active wallpapers"
+                        "Allow full photo access and All files access to read your active wallpapers"
                     } else {
                         "Allow media access to preview your active wallpapers"
                     },
@@ -794,8 +834,7 @@ private fun resolveLastPreviewModel(
 
 private data class SaveWallpapersResult(
     val savedCount: Int,
-    val message: String,
-    val needsPermission: Boolean = false
+    val message: String
 )
 
 private fun saveCurrentSystemWallpapers(appContext: Context): SaveWallpapersResult {
@@ -922,15 +961,13 @@ private fun saveCurrentSystemWallpapers(appContext: Context): SaveWallpapersResu
             savedLabels.size == 1 -> SaveWallpapersResult(1, "Saved current wallpaper to Pictures/Wallwidgy")
             else -> SaveWallpapersResult(
                 0,
-                "Couldn't read active wallpapers. Grant file access and try again.",
-                needsPermission = !hasWallpaperReadPermission(appContext)
+                "Couldn't save the active wallpapers."
             )
         }
     } catch (e: SecurityException) {
         SaveWallpapersResult(
             0,
-            "Allow file access to save active wallpapers",
-            needsPermission = true
+            "Android denied access to the active wallpapers"
         )
     } catch (e: Exception) {
         SaveWallpapersResult(0, "Save failed: ${e.message ?: "unknown error"}")

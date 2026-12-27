@@ -33,6 +33,10 @@
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
+# One-time work creates its input merger by class name.
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

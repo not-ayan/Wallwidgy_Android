@@ -280,7 +280,7 @@ private fun NetworkDohSection(viewModel: WallpaperViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "1.1.1.1 DoH proxy",
+                        text = "DNS over HTTPS",
                         style = MaterialTheme.typography.titleSmall,
                         color = tokens.textPrimary
                     )
@@ -299,7 +299,7 @@ private fun NetworkDohSection(viewModel: WallpaperViewModel) {
                 }
 
                 Text(
-                    text = statusText,
+                    text = statusText + " Cloudflare (1.1.1.1, 1.0.0.1) is tried first, followed by Google (8.8.8.8, 8.8.4.4) if needed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )

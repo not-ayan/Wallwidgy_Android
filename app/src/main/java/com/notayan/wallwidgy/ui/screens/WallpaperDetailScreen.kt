@@ -174,6 +174,7 @@ fun WallpaperDetailScreen(
     onNavigateToWallpaper: (Wallpaper) -> Unit
 ) {
     val context = LocalContext.current
+    val withGalleryAccess = rememberGalleryWriteRequest()
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -210,6 +211,9 @@ fun WallpaperDetailScreen(
         )
     }
     val currentWallpaper = wallpapers.getOrNull(currentIndex) ?: wallpaper
+    val onDownloadWallpaper: () -> Unit = {
+        withGalleryAccess { downloadWallpaper(context, currentWallpaper) }
+    }
     val isFavorite = favorites.contains(currentWallpaper.fileName)
     val isDesktop = currentWallpaper.orientation.equals("Desktop", ignoreCase = true)
     val isLowRamDevice = remember(context) {
@@ -620,7 +624,7 @@ fun WallpaperDetailScreen(
                                 viewModel.toggleFavorite(currentWallpaper)
                             },
                             onShare = { shareWallpaper(context, currentWallpaper) },
-                            onDownload = { downloadWallpaper(context, currentWallpaper) },
+                            onDownload = onDownloadWallpaper,
                             onApply = { showSetWallpaperDialog = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -916,7 +920,7 @@ fun WallpaperDetailScreen(
                                 viewModel.toggleFavorite(currentWallpaper)
                             },
                             onShare = { shareWallpaper(context, currentWallpaper) },
-                            onDownload = { downloadWallpaper(context, currentWallpaper) },
+                            onDownload = onDownloadWallpaper,
                             onApply = { showSetWallpaperDialog = true },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1094,7 +1098,7 @@ fun WallpaperDetailScreen(
                                 viewModel.toggleFavorite(currentWallpaper)
                             },
                             onShare = { shareWallpaper(context, currentWallpaper) },
-                            onDownload = { downloadWallpaper(context, currentWallpaper) },
+                            onDownload = onDownloadWallpaper,
                             onApply = { showSetWallpaperDialog = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1210,8 +1214,10 @@ fun WallpaperDetailScreen(
                                 text = "Save to gallery",
                                 icon = Icons.Outlined.SaveAlt,
                                 onClick = {
-                                    saveBitmapToGallery(context, scope, editedPreview, getCleanTitle(currentWallpaper))
-                                    showSetWallpaperDialog = false
+                                    withGalleryAccess {
+                                        saveBitmapToGallery(context, scope, editedPreview, getCleanTitle(currentWallpaper))
+                                        showSetWallpaperDialog = false
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )

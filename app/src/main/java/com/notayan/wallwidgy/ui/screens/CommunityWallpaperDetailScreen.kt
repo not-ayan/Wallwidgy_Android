@@ -157,6 +157,7 @@ fun CommunityWallpaperDetailScreen(
 ) {
     val tokens = WallTheme.tokens
     val context = LocalContext.current
+    val withGalleryAccess = rememberGalleryWriteRequest()
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val layout = rememberWallLayout()
@@ -298,6 +299,13 @@ fun CommunityWallpaperDetailScreen(
             if (windowRestore != null) {
                 WindowCompat.getInsetsController(windowRestore, view).show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    val onDownloadWallpaper: () -> Unit = {
+        withGalleryAccess {
+            scope.launch { client.recordDownload(current.id) }
+            downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
         }
     }
 
@@ -531,10 +539,7 @@ fun CommunityWallpaperDetailScreen(
                         accentColor = displayAccentColor,
                         onSetWallpaper = { showSetWallpaperDialog = true },
                         onToggleLike = toggleLike,
-                        onDownload = {
-                            scope.launch { client.recordDownload(current.id) }
-                            downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
-                        }
+                        onDownload = onDownloadWallpaper
                     )
 
                     WallHairlineDivider()
@@ -548,10 +553,7 @@ fun CommunityWallpaperDetailScreen(
                         onToggleReport = { showReportForm = !showReportForm },
                         onReportReasonChange = { reportReason = it },
                         onReportDetailsChange = { reportDetails = it },
-                        onDownload = {
-                            scope.launch { client.recordDownload(current.id) }
-                            downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
-                        },
+                        onDownload = onDownloadWallpaper,
                         onDelete = {
                             scope.launch {
                                 client.deleteSubmission(current.id).onSuccess {
@@ -852,10 +854,7 @@ fun CommunityWallpaperDetailScreen(
                                 accentColor = displayAccentColor,
                                 onSetWallpaper = { showSetWallpaperDialog = true },
                                 onToggleLike = toggleLike,
-                                onDownload = {
-                                    scope.launch { client.recordDownload(current.id) }
-                                    downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
-                                }
+                                onDownload = onDownloadWallpaper
                             )
                         }
                     }
@@ -1007,10 +1006,7 @@ fun CommunityWallpaperDetailScreen(
                                         onToggleReport = { showReportForm = !showReportForm },
                                         onReportReasonChange = { reportReason = it },
                                         onReportDetailsChange = { reportDetails = it },
-                                        onDownload = {
-                                            scope.launch { client.recordDownload(current.id) }
-                                            downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
-                                        },
+                                        onDownload = onDownloadWallpaper,
                                         onDelete = {
                                             scope.launch {
                                                 client.deleteSubmission(current.id).onSuccess {
@@ -1053,10 +1049,7 @@ fun CommunityWallpaperDetailScreen(
                                     accentColor = displayAccentColor,
                                     onSetWallpaper = { showSetWallpaperDialog = true },
                                     onToggleLike = toggleLike,
-                                    onDownload = {
-                                        scope.launch { client.recordDownload(current.id) }
-                                        downloadCommunityWallpaper(context, current, fullUrl, mediaToken)
-                                    }
+                                    onDownload = onDownloadWallpaper
                                 )
                             }
                         }
