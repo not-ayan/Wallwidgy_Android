@@ -1,0 +1,6 @@
+Wallwidgy 2.0.1 — Minor Bug Fix Release
+- Fixed Rotate now in release builds.
+- Backup current requests the required photo and file permissions and resumes after approval.
+- Fixed incorrect lock screen previews and gaps in the Community gallery.
+- Added permission prompts for rotation notifications on Android 13+ and downloads on Android 9 and older.
+- Clarified which DNS providers are used for fallback.
