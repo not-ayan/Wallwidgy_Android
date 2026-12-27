@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -84,6 +86,17 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+androidComponents {
+    onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
+        // ABI splits are configured globally. Keep only the universal APK for F-Droid.
+        variant.outputs.forEach { output ->
+            if (output.filters.any { it.filterType == FilterConfiguration.FilterType.ABI }) {
+                output.enabled.set(false)
+            }
+        }
     }
 }
 
