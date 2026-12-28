@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 
+import com.notayan.wallwidgy.ui.components.ProvideWallFeedback
+
 @Immutable
 data class WallTokens(
     val isDark: Boolean,
@@ -276,7 +278,7 @@ fun WallwidgyTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
-            content = content
+            content = { ProvideWallFeedback(content) }
         )
     }
 }

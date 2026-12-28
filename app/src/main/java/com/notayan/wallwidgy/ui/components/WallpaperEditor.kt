@@ -878,6 +878,7 @@ private fun EffectValueSlider(
     accentColor: Color
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     val percent = (value * 100).roundToInt()
     var editing by remember(label) { mutableStateOf(false) }
     Row(
@@ -887,7 +888,10 @@ private fun EffectValueSlider(
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
         TextButton(
-            onClick = { editing = true },
+            onClick = {
+                feedback?.tap()
+                editing = true
+            },
             modifier = Modifier
                 .then(
                     if (tokens.frostedGlass) Modifier
@@ -907,7 +911,10 @@ private fun EffectValueSlider(
     }
     Slider(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { next ->
+            if ((next * 20).roundToInt() != (value * 20).roundToInt()) feedback?.adjustmentTick()
+            onValueChange(next)
+        },
         valueRange = percentRange.first / 100f..percentRange.last / 100f,
         modifier = if (tokens.frostedGlass) {
             Modifier
@@ -999,6 +1006,7 @@ private fun WheelSlider(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     var editing by remember(label) { mutableStateOf(false) }
     var lastValue by remember { mutableIntStateOf(value) }
     var floatValue by remember { mutableFloatStateOf(value.toFloat()) }
@@ -1012,6 +1020,7 @@ private fun WheelSlider(
 
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentValue by rememberUpdatedState(value)
+    val currentFeedback by rememberUpdatedState(feedback)
 
     val shape = RoundedCornerShape(WallRadius.pill)
     Surface(
@@ -1030,7 +1039,10 @@ private fun WheelSlider(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                onClick = { editing = true },
+                onClick = {
+                    feedback?.tap()
+                    editing = true
+                },
                 shape = CircleShape,
                 color = tokens.card,
                 border = wallSurfaceBorder(tokens.border, tokens.card),
@@ -1063,6 +1075,9 @@ private fun WheelSlider(
                             val delta = -dragAmount.x / tickSpacingPx
                             val newFloatValue = (floatValue + delta).coerceIn(-100f, 100f)
                             if (newFloatValue != floatValue) {
+                                if ((floatValue / 5).roundToInt() != (newFloatValue / 5).roundToInt()) {
+                                    currentFeedback?.adjustmentTick()
+                                }
                                 floatValue = newFloatValue
                                 val newIntValue = newFloatValue.roundToInt()
                                 if (newIntValue != currentValue) {

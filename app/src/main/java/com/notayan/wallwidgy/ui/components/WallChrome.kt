@@ -308,6 +308,7 @@ fun WallCircleIconButton(
     backdrop: LayerBackdrop? = null
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -332,7 +333,10 @@ fun WallCircleIconButton(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    feedback?.tap()
+                    onClick()
+                },
                 onLongClick = onLongClick
             )
     ) {
@@ -361,6 +365,7 @@ fun WallPrimaryPillButton(
     enabled: Boolean = true
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -370,7 +375,10 @@ fun WallPrimaryPillButton(
     )
 
     Button(
-        onClick = onClick,
+        onClick = {
+            feedback?.tap()
+            onClick()
+        },
         enabled = enabled,
         shape = RoundedCornerShape(WallRadius.pill),
         colors = ButtonDefaults.buttonColors(
@@ -415,6 +423,7 @@ fun WallSecondaryPillButton(
     enabled: Boolean = true
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -423,7 +432,10 @@ fun WallSecondaryPillButton(
         label = "secondary_press"
     )
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            feedback?.tap()
+            onClick()
+        },
         enabled = enabled,
         shape = RoundedCornerShape(WallRadius.pill),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -523,9 +535,15 @@ fun WallSwitch(
     animateThumb: Boolean = false
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = onCheckedChange?.let { change ->
+            { checked ->
+                feedback?.select()
+                change(checked)
+            }
+        },
         modifier = modifier,
         enabled = enabled,
         thumbContent = {

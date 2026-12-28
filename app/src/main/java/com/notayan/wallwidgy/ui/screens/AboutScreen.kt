@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.notayan.wallwidgy.diagnostics.CrashLogEntry
 import com.notayan.wallwidgy.diagnostics.CrashReporter
+import com.notayan.wallwidgy.ui.components.LocalWallFeedback
 import com.notayan.wallwidgy.ui.components.LogViewerDialog
 import com.notayan.wallwidgy.ui.components.VerticalLazyListScrollbar
 import com.notayan.wallwidgy.ui.components.VerticalStaggeredGridScrollbar
@@ -446,8 +447,14 @@ private fun SettingsToggleRow(
     enabled: Boolean = true
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     Surface(
-        onClick = { if (enabled) onCheckedChange(!checked) },
+        onClick = {
+            if (enabled) {
+                feedback?.select()
+                onCheckedChange(!checked)
+            }
+        },
         enabled = enabled,
         shape = RoundedCornerShape(WallRadius.control),
         color = tokens.control,
@@ -1397,6 +1404,25 @@ private fun AppearanceSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WallSectionHeading(title = "Appearance")
+
+        LocalWallFeedback.current?.let { feedback ->
+            WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsToggleRow(
+                        title = "Haptics",
+                        subtitle = "Feel taps, selections, and adjustment ticks.",
+                        checked = feedback.hapticsEnabled,
+                        onCheckedChange = feedback::setHaptics
+                    )
+                    SettingsToggleRow(
+                        title = "Tap sounds",
+                        subtitle = "Play short sounds for controls and slider ticks.",
+                        checked = feedback.soundsEnabled,
+                        onCheckedChange = feedback::setSounds
+                    )
+                }
+            }
+        }
 
         WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

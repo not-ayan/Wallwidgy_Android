@@ -110,6 +110,7 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.diagnostics.CrashLogEntry
 import com.notayan.wallwidgy.diagnostics.CrashReporter
 import com.notayan.wallwidgy.repository.FavoritesRepository
+import com.notayan.wallwidgy.ui.components.LocalWallFeedback
 import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
 import com.notayan.wallwidgy.ui.components.backdrop.backdrops.layerBackdrop
 import com.notayan.wallwidgy.ui.components.frostedBackdrop
@@ -938,6 +939,7 @@ private fun FloatingBottomSearchButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val feedback = LocalWallFeedback.current
     val tokens = WallTheme.tokens
     val glass = navigationGlassColors(frostedGlass, tokens.card)
     val interactionSource = remember { MutableInteractionSource() }
@@ -948,7 +950,10 @@ private fun FloatingBottomSearchButton(
         label = "search_fab_press"
     )
     Surface(
-        onClick = onClick,
+        onClick = {
+            feedback?.tap()
+            onClick()
+        },
         interactionSource = interactionSource,
         modifier = modifier
             .size(50.dp)
@@ -1102,6 +1107,7 @@ private fun AnimatedNavTabItem(
     inactiveColor: Color,
     onClick: () -> Unit
 ) {
+    val feedback = LocalWallFeedback.current
     val iconTint by animateColorAsState(
         targetValue = if (selected) accentColor else inactiveColor,
         animationSpec = WallMotion.ColorSpring,
@@ -1127,7 +1133,10 @@ private fun AnimatedNavTabItem(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    feedback?.select()
+                    onClick()
+                }
             ),
         content = {
             Icon(

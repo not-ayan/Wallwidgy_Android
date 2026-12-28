@@ -100,6 +100,7 @@ private fun CategoryPill(
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
+    val feedback = LocalWallFeedback.current
     val targetBg = when {
         overHero && selected -> HeroPillSelectedBg
         overHero -> HeroPillBg
@@ -158,7 +159,10 @@ private fun CategoryPill(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    feedback?.select()
+                    onClick()
+                }
             )
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {

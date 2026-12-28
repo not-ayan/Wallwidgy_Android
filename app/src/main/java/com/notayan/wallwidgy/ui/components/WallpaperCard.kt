@@ -29,10 +29,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -55,7 +53,7 @@ fun WallpaperCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val feedback = LocalWallFeedback.current
     val tokens = WallTheme.tokens
     val isDesktop = wallpaper.orientation.equals("Desktop", ignoreCase = true)
 
@@ -103,10 +101,15 @@ fun WallpaperCard(
         label = "fav_icon_tint"
     )
 
-    val handleCardClick = remember(wallpaper, onClick) { { onClick(wallpaper) } }
-    val handleFavClick = remember(wallpaper, onFavoriteClick, haptic) {
+    val handleCardClick = remember(wallpaper, onClick, feedback) {
         {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            feedback?.tap()
+            onClick(wallpaper)
+        }
+    }
+    val handleFavClick = remember(wallpaper, onFavoriteClick, feedback) {
+        {
+            feedback?.select()
             onFavoriteClick(wallpaper)
         }
     }
