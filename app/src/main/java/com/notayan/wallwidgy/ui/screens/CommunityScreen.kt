@@ -118,6 +118,7 @@ import com.notayan.wallwidgy.community.needsAuthHeaderForUrl
 import com.notayan.wallwidgy.community.parseHexColorOrNull
 import com.notayan.wallwidgy.community.resolveMediaUrl
 import com.notayan.wallwidgy.community.splitCommaList
+import com.notayan.wallwidgy.ui.components.feedbackClick
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
 import com.notayan.wallwidgy.ui.components.WallHairlineCard
@@ -369,7 +370,7 @@ fun CommunityScreen(
                             CommunityFilterChip(
                                 label = cat,
                                 selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat }
+                                onClick = feedbackClick { selectedCategory = cat }
                             )
                         }
                     }
@@ -686,7 +687,7 @@ private fun CommunityOrientationSegment(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             )
             .padding(horizontal = if (label == null) 9.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -726,7 +727,7 @@ private fun CommunityDropdownButton(
 
     Box {
         Surface(
-            onClick = { expanded = true },
+            onClick = feedbackClick { expanded = true },
             shape = RoundedCornerShape(WallRadius.pill),
             color = tokens.control,
             border = BorderStroke(1.dp, if (expanded) tokens.borderStrong else tokens.border),
@@ -835,7 +836,7 @@ private fun CommunityFilterChip(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             )
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
@@ -915,7 +916,7 @@ private fun CommunityGridCard(
             .clickable(
                 interactionSource = cardInteraction,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             )
     ) {
         AsyncImage(
@@ -1161,7 +1162,7 @@ private fun CommunitySubmitSheetContent(
                     CommunityFilterChip(
                         label = cat,
                         selected = category == cat,
-                        onClick = { category = cat }
+                        onClick = feedbackClick { category = cat }
                     )
                 }
             }
@@ -1202,7 +1203,7 @@ private fun CommunitySubmitSheetContent(
                     CommunityFilterChip(
                         label = s,
                         selected = artStyle == s,
-                        onClick = { artStyle = if (artStyle == s) "" else s }
+                        onClick = feedbackClick { artStyle = if (artStyle == s) "" else s }
                     )
                 }
             }
@@ -1219,7 +1220,7 @@ private fun CommunitySubmitSheetContent(
                     CommunityFilterChip(
                         label = m,
                         selected = mood == m,
-                        onClick = { mood = if (mood == m) "" else m }
+                        onClick = feedbackClick { mood = if (mood == m) "" else m }
                     )
                 }
             }

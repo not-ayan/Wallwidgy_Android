@@ -1416,7 +1416,7 @@ private fun AppearanceSection(
                     )
                     SettingsToggleRow(
                         title = "Tap sounds",
-                        subtitle = "Play short sounds for controls and slider ticks.",
+                        subtitle = "Use media volume for taps and slider ticks. Silent mode and Do Not Disturb mute them.",
                         checked = feedback.soundsEnabled,
                         onCheckedChange = feedback::setSounds
                     )

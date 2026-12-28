@@ -395,7 +395,6 @@ fun BoxScope.WallBackToTopButton(
     backdrop: LayerBackdrop? = null
 ) {
     val tokens = WallTheme.tokens
-    val haptic = LocalHapticFeedback.current
 
     AnimatedVisibility(
         visible = visible,
@@ -406,10 +405,7 @@ fun BoxScope.WallBackToTopButton(
             .padding(paddingValues)
     ) {
         Surface(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
+            onClick = feedbackClick(onClick),
             shape = CircleShape,
             color = if (backdrop == null) tokens.card.copy(alpha = 0.92f) else Color.Transparent,
             border = if (backdrop == null) wallSurfaceBorder(tokens.borderStrong, tokens.card) else null,

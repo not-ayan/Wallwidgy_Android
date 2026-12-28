@@ -128,6 +128,7 @@ import com.notayan.wallwidgy.community.formatFileSize
 import com.notayan.wallwidgy.community.needsAuthHeaderForUrl
 import com.notayan.wallwidgy.community.parseHexColorOrNull
 import com.notayan.wallwidgy.community.resolveMediaUrl
+import com.notayan.wallwidgy.ui.components.feedbackClick
 import com.notayan.wallwidgy.ui.components.artworkGlass
 import com.notayan.wallwidgy.ui.components.captureGlass
 import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
@@ -1633,7 +1634,7 @@ private fun CommunityFloatingIconButton(
         label = "comm_float_tint"
     )
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         enabled = enabled,
         interactionSource = interactionSource,
         shape = CircleShape,

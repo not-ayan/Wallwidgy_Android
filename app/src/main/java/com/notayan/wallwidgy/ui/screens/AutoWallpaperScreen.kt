@@ -109,6 +109,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.notayan.wallwidgy.data.Wallpaper as WallpaperItem
 import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.ui.components.feedbackClick
 import com.notayan.wallwidgy.ui.components.VerticalScrollStateScrollbar
 import com.notayan.wallwidgy.ui.components.WallCircleIconButton
 import com.notayan.wallwidgy.ui.components.WallEase
@@ -1159,7 +1160,7 @@ private fun ScreenTargetPreviewItem(
         modifier = modifier.clickable(
             interactionSource = null,
             indication = null,
-            onClick = onClick
+            onClick = feedbackClick(onClick)
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1231,7 +1232,7 @@ private fun RotationSourceSection(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    onClick = { onSelectMode("random", "") }
+                    onClick = feedbackClick { onSelectMode("random", "") }
                 )
                 SourceCard(
                     title = "Favorites",
@@ -1241,7 +1242,7 @@ private fun RotationSourceSection(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    onClick = { onSelectMode("favorites", "") }
+                    onClick = feedbackClick { onSelectMode("favorites", "") }
                 )
             }
 
@@ -1259,7 +1260,7 @@ private fun RotationSourceSection(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    onClick = { onSelectMode("category", categories.firstOrNull() ?: "") }
+                    onClick = feedbackClick { onSelectMode("category", categories.firstOrNull() ?: "") }
                 )
                 SourceCard(
                     title = "Color",
@@ -1269,7 +1270,7 @@ private fun RotationSourceSection(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    onClick = { onSelectMode("color", "blue") }
+                    onClick = feedbackClick { onSelectMode("color", "blue") }
                 )
             }
 
@@ -1282,7 +1283,7 @@ private fun RotationSourceSection(
                 },
                 selected = mode == "folder",
                 icon = Icons.Outlined.Folder,
-                onClick = { onSelectMode("folder", "") }
+                onClick = feedbackClick { onSelectMode("folder", "") }
             )
         }
 
@@ -1739,7 +1740,7 @@ private fun RotationPreferencesCard(
                         listOf("shuffle" to "Shuffle", "sequential" to "In order").forEach { (key, label) ->
                             val selected = order == key
                             Surface(
-                                onClick = { onSelectOrder(key) },
+                                onClick = feedbackClick { onSelectOrder(key) },
                                 shape = RoundedCornerShape(WallRadius.control),
                                 color = if (selected) tokens.accent else tokens.control,
                                 border = BorderStroke(1.dp, if (selected) tokens.accent else tokens.border),
@@ -1975,7 +1976,7 @@ private fun SourceCard(
     val cardBorder = if (selected) tokens.accent else tokens.border
 
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(WallRadius.card),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
@@ -2036,7 +2037,7 @@ private fun CompactSourceRowCard(
     val cardBorder = if (selected) tokens.accent else tokens.border
 
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(WallRadius.card),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),

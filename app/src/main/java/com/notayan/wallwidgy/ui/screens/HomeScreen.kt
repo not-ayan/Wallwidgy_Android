@@ -107,6 +107,7 @@ import coil.size.Precision
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.ui.components.feedbackClick
 import com.notayan.wallwidgy.ui.components.artworkGlass
 import com.notayan.wallwidgy.ui.components.captureGlass
 import com.notayan.wallwidgy.ui.components.backdrop.backdrops.LayerBackdrop
@@ -796,7 +797,7 @@ private fun HomeProfileIconButton(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             )
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1120,7 +1121,7 @@ private fun HeroBottomOverlayBar(
                 ?: catLabel.replaceFirstChar { it.uppercase() }
             if (titleLabel.isNotBlank()) {
                 Surface(
-                    onClick = { onWallpaperClick(activeWp) },
+                    onClick = feedbackClick { onWallpaperClick(activeWp) },
                     shape = RoundedCornerShape(WallRadius.pill),
                     color = HeroFrostedBg,
                     border = BorderStroke(1.dp, HeroFrostedBorder)
@@ -1311,7 +1312,7 @@ private fun OrientationSegmentItem(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             )
             .padding(horizontal = if (label == null) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,

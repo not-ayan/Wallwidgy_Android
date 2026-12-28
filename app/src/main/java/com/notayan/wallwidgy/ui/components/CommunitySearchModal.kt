@@ -309,7 +309,7 @@ fun CommunitySearchModal(
                         }
 
                         IconButton(
-                            onClick = { isGridView = !isGridView },
+                            onClick = feedbackClick { isGridView = !isGridView },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
@@ -539,7 +539,7 @@ private fun CommunitySearchChip(
 ) {
     val tokens = WallTheme.tokens
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(WallRadius.pill),
         color = if (selected) tokens.highContrastCta else tokens.control,
         border = BorderStroke(1.dp, if (selected) tokens.highContrastCta else tokens.border)
@@ -603,7 +603,7 @@ private fun CommunitySearchResultRow(
     }
 
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(14.dp),
         color = Color.Transparent,
         modifier = Modifier.fillMaxWidth()
@@ -648,7 +648,7 @@ private fun CommunitySearchResultRow(
 
             if (item.status == "approved") {
                 IconButton(
-                    onClick = onToggleLike,
+                    onClick = feedbackClick(onToggleLike),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
@@ -695,7 +695,7 @@ private fun CommunitySearchGridTile(
             .clip(RoundedCornerShape(14.dp))
             .background(tokens.control)
             .border(1.dp, tokens.border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = feedbackClick(onClick))
     ) {
         AsyncImage(
             model = imageRequest,

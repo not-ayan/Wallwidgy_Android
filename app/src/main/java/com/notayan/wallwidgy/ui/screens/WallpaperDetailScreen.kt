@@ -139,6 +139,7 @@ import coil.size.Scale
 import com.notayan.wallwidgy.data.Wallpaper
 import com.notayan.wallwidgy.data.cacheUrl
 import com.notayan.wallwidgy.data.mainUrl
+import com.notayan.wallwidgy.ui.components.feedbackClick
 import com.notayan.wallwidgy.ui.components.artworkGlass
 import com.notayan.wallwidgy.ui.components.captureGlass
 import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
@@ -1699,7 +1700,7 @@ private fun FloatingDetailIconButton(
         label = "detail_icon_tint"
     )
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         interactionSource = interactionSource,
         shape = CircleShape,
         color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
@@ -1747,7 +1748,7 @@ private fun ResolutionPill(
         label = "res_pill_border"
     )
     Surface(
-        onClick = onToggleHd,
+        onClick = feedbackClick(onToggleHd),
         interactionSource = interactionSource,
         shape = RoundedCornerShape(WallRadius.pill),
         color = if (backdrop == null) Color(0x75000000) else Color.Transparent,
@@ -2094,7 +2095,7 @@ private fun WallpaperOptionCard(
 ) {
     val tokens = WallTheme.tokens
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(WallRadius.control),
         color = tokens.control,
         border = BorderStroke(1.dp, tokens.border),
@@ -2148,7 +2149,7 @@ private fun TagChip(
 ) {
     val tokens = WallTheme.tokens
     Surface(
-        onClick = onClick,
+        onClick = feedbackClick(onClick),
         shape = RoundedCornerShape(WallRadius.pill),
         color = tokens.control,
         border = BorderStroke(1.dp, tokens.border),
@@ -2211,7 +2212,7 @@ private fun SimilarWallpaperCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = feedbackClick(onClick)
             ),
         horizontalAlignment = Alignment.Start
     ) {

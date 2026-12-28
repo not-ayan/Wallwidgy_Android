@@ -570,7 +570,7 @@ private fun EditorControlsPanel(
                     items(WallpaperEffect.entries, key = { it.name }) { effect ->
                         val isSelected = effectConfig.effect == effect
                         Surface(
-                            onClick = {
+                            onClick = feedbackClick {
                                 onEffectChange(
                                     WallpaperEffectConfig(
                                         effect = effect,
@@ -847,7 +847,7 @@ private fun AdjustmentTabSelector(
                         .clickable(
                             interactionSource = null,
                             indication = null,
-                            onClick = { onSelectTab(tab) }
+                            onClick = feedbackClick { onSelectTab(tab) }
                         )
                         .padding(horizontal = 6.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
@@ -988,7 +988,7 @@ private fun EditorValueDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { apply() }, enabled = parsed != null) { Text("Apply") }
+            TextButton(onClick = feedbackClick { apply() }, enabled = parsed != null) { Text("Apply") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -1136,7 +1136,7 @@ private fun WheelSlider(
             }
 
             IconButton(
-                onClick = onReset,
+                onClick = feedbackClick(onReset),
                 modifier = Modifier
                     .size(44.dp)
                     .background(tokens.card, CircleShape)
