@@ -101,6 +101,34 @@ data class CommunityListResponse(
     val isAdmin: Boolean = false
 )
 
+@Immutable
+@Serializable
+data class CommunityConfig(
+    val notice: String = "",
+    val rules: List<String> = emptyList(),
+    val updatedAt: Long = 0L
+)
+
+/**
+ * Unwraps accidentally double-encoded JSON array strings in tags/characters
+ * (e.g. `["hashira"` and `"anime"]` -> `hashira`, `anime`).
+ */
+fun List<String>.cleanedMetadataItems(): List<String> {
+    val out = mutableListOf<String>()
+    for (raw in this) {
+        val cleaned = raw
+            .trim()
+            .trim('[', ']', '"', '\'')
+            .trim()
+            .removePrefix("#")
+            .trim()
+        if (cleaned.isNotEmpty() && cleaned !in out) {
+            out.add(cleaned)
+        }
+    }
+    return out
+}
+
 @Serializable
 data class CommunityMineResponse(
     val items: List<CommunitySubmission> = emptyList(),

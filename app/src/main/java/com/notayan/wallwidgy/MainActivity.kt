@@ -134,11 +134,11 @@ import com.notayan.wallwidgy.ui.screens.CommunityScreen
 import com.notayan.wallwidgy.ui.screens.CommunityWallpaperDetailScreen
 import com.notayan.wallwidgy.ui.screens.FavoritesScreen
 import com.notayan.wallwidgy.ui.screens.HomeScreen
+import com.notayan.wallwidgy.ui.screens.MatchesScreen
 import com.notayan.wallwidgy.ui.screens.ProfileScreen
 import com.notayan.wallwidgy.ui.screens.UpdateAvailableScreen
 import com.notayan.wallwidgy.ui.screens.WallpaperDetailScreen
 import com.notayan.wallwidgy.ui.theme.WallTheme
-import com.notayan.wallwidgy.ui.theme.GlassTint
 import com.notayan.wallwidgy.ui.theme.WallwidgyTheme
 import com.notayan.wallwidgy.ui.viewmodel.UiState
 import com.notayan.wallwidgy.ui.viewmodel.UpdateState
@@ -178,12 +178,13 @@ class MainActivity : ComponentActivity() {
             val monetEnabled by favoritesRepository.monetEnabled.collectAsState(initial = true)
             val customAccentColor by favoritesRepository.customAccentColor.collectAsState(initial = 0xFF4C663B.toInt())
             val frostedGlassEnabled by favoritesRepository.frostedGlassEnabled.collectAsState(initial = false)
-            val glassTint by favoritesRepository.glassTint.collectAsState(initial = "")
+            val useSystemFont by favoritesRepository.useSystemFont.collectAsState(initial = true)
 
             WallwidgyTheme(
                 monetEnabled = monetEnabled,
                 customAccentColor = customAccentColor,
-                glassTint = GlassTint.fromPreference(glassTint).takeIf { frostedGlassEnabled }
+                glassEnabled = frostedGlassEnabled,
+                useSystemFont = useSystemFont
             ) {
                 val viewModel: WallpaperViewModel = viewModel(factory = factory)
                 val tokens = WallTheme.tokens
@@ -192,11 +193,14 @@ class MainActivity : ComponentActivity() {
                 var homeMounted by rememberSaveable { mutableStateOf(false) }
                 var introCompleted by rememberSaveable { mutableStateOf(false) }
                 var pendingOpenProfile by rememberSaveable { mutableStateOf(false) }
+                var pendingOpenPhotoMatch by rememberSaveable { mutableStateOf(false) }
                 var lastHandledAuthUri by rememberSaveable { mutableStateOf<String?>(null) }
+                var lastHandledShareUri by rememberSaveable { mutableStateOf<String?>(null) }
 
                 val latestIntent = currentIntentState ?: intent
                 val callbackDataUri = latestIntent?.data
                 val isAuthCallback = viewModel.isCallbackUri(callbackDataUri)
+                val sharedImageUri = remember(latestIntent) { extractSharedImageUri(latestIntent) }
                 val navigateToDest = latestIntent?.getStringExtra("navigate_to")
                 val navigateToAbout = navigateToDest == "about"
                 val navigateToUpdate = BuildConfig.ENABLE_SELF_UPDATER && navigateToDest == "update_available"
@@ -226,6 +230,25 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val context = LocalContext.current
+                LaunchedEffect(sharedImageUri) {
+                    val uri = sharedImageUri ?: return@LaunchedEffect
+                    val raw = uri.toString()
+                    if (raw == lastHandledShareUri) return@LaunchedEffect
+                    lastHandledShareUri = raw
+                    homeMounted = true
+                    introCompleted = true
+                    latestIntent?.removeExtra(Intent.EXTRA_STREAM)
+                    latestIntent?.clipData = null
+                    val cached = com.notayan.wallwidgy.wallpaper.WallpaperMatcher
+                        .cacheImageUriForMatching(context, uri)
+                    if (cached != null) {
+                        viewModel.setMatchSourcePhoto(cached)
+                        pendingOpenPhotoMatch = true
+                    } else {
+                        Toast.makeText(context, "Couldn't open shared image", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
                 val authNotice by viewModel.authNotice.collectAsState()
                 LaunchedEffect(authNotice) {
                     val notice = authNotice
@@ -298,6 +321,16 @@ class MainActivity : ComponentActivity() {
                             if (pendingOpenProfile) {
                                 pendingOpenProfile = false
                                 navController.navigate(PROFILE_ROUTE) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+
+                        LaunchedEffect(pendingOpenPhotoMatch) {
+                            if (pendingOpenPhotoMatch) {
+                                pendingOpenPhotoMatch = false
+                                isSearchExpanded = false
+                                navController.navigate("matches/photo") {
                                     launchSingleTop = true
                                 }
                             }
@@ -571,9 +604,29 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 AdminModerationScreen(
                                                     viewModel = viewModel,
-                                                    onBack = { navController.popBackStack() }
+                                                    onBack = { navController.popBackStack() },
+                                                    onOpenDetail = {
+                                                        navController.navigate(COMMUNITY_DETAIL_ROUTE)
+                                                    }
                                                 )
                                             }
+                                        }
+                                        composable(
+                                            route = MATCHES_ROUTE,
+                                            arguments = listOf(
+                                                navArgument("screen") {
+                                                    type = NavType.StringType
+                                                    defaultValue = "home"
+                                                }
+                                            )
+                                        ) { backStackEntry ->
+                                            val targetScreen = backStackEntry.arguments?.getString("screen") ?: "home"
+                                            MatchesScreen(
+                                                initialScreen = targetScreen,
+                                                viewModel = viewModel,
+                                                onBack = { navController.popBackStack() },
+                                                onWallpaperClick = openDetail
+                                            )
                                         }
                                         composable(
                                             route = "detail/{fileName}?fromFavorites={fromFavorites}",
@@ -628,7 +681,13 @@ class MainActivity : ComponentActivity() {
                                         visible = isSearchExpanded && isHomeRoute && !isDetailRoute,
                                         viewModel = viewModel,
                                         onDismiss = { isSearchExpanded = false },
-                                        onSelectWallpaper = openDetail
+                                        onSelectWallpaper = openDetail,
+                                        onMatchScreen = { screen ->
+                                            isSearchExpanded = false
+                                            navController.navigate("matches/$screen") {
+                                                launchSingleTop = true
+                                            }
+                                        }
                                     )
 
                                     CommunitySearchModal(
@@ -878,45 +937,14 @@ private fun SettingsDiscoveryHintBanner(
     }
 }
 
-private data class NavigationGlassColors(
-    val tint: Color,
-    val foreground: Color,
-    val mutedForeground: Color,
-    val selection: Color,
-    val selectionBorder: Color
-)
-
-private val LightGlassColors = NavigationGlassColors(
-    tint = Color(0xFFF7F8FA).copy(alpha = 0.76f),
-    foreground = Color(0xFF202124),
-    mutedForeground = Color(0xFF474A50),
-    selection = Color.White.copy(alpha = 0.65f),
-    selectionBorder = Color.Black.copy(alpha = 0.10f)
-)
-
-private val DarkGlassColors = NavigationGlassColors(
-    tint = Color(0xFF18191C).copy(alpha = 0.78f),
-    foreground = Color(0xFFF6F7F9),
-    mutedForeground = Color(0xFFD0D3DA),
-    selection = Color.White.copy(alpha = 0.15f),
-    selectionBorder = Color.White.copy(alpha = 0.17f)
-)
-
-private fun navigationGlassColors(enabled: Boolean, surface: Color): NavigationGlassColors? =
-    when {
-        !enabled -> null
-        surface.luminance() < 0.5f -> DarkGlassColors.copy(tint = surface.copy(alpha = DarkGlassColors.tint.alpha))
-        else -> LightGlassColors.copy(tint = surface.copy(alpha = LightGlassColors.tint.alpha))
-    }
-
 private fun navigationSurfaceColor(
     card: Color,
-    glass: NavigationGlassColors?,
+    frostedGlass: Boolean,
     backdrop: LayerBackdrop?
 ): Color = when {
-    glass == null -> card.copy(alpha = 0.94f)
-    backdrop == null -> glass.tint.copy(alpha = 0.92f)
-    else -> Color.Transparent
+    backdrop != null -> Color.Transparent
+    frostedGlass -> card.copy(alpha = 0.92f)
+    else -> card.copy(alpha = 0.94f)
 }
 
 @Composable
@@ -941,7 +969,6 @@ private fun FloatingBottomSearchButton(
 ) {
     val feedback = LocalWallFeedback.current
     val tokens = WallTheme.tokens
-    val glass = navigationGlassColors(frostedGlass, tokens.card)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -961,9 +988,9 @@ private fun FloatingBottomSearchButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .frostedBackdrop(backdrop, CircleShape, glass?.tint ?: tokens.card),
+            .frostedBackdrop(backdrop, CircleShape, tokens.card),
         shape = CircleShape,
-        color = navigationSurfaceColor(tokens.card, glass, backdrop),
+        color = navigationSurfaceColor(tokens.card, tokens.frostedGlass, backdrop),
         border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
@@ -971,7 +998,7 @@ private fun FloatingBottomSearchButton(
             Icon(
                 imageVector = WallIcons.Search,
                 contentDescription = "Search wallpapers",
-                tint = glass?.foreground ?: tokens.textPrimary,
+                tint = if (tokens.frostedGlass) tokens.accent else tokens.textPrimary,
                 modifier = Modifier.size(21.dp)
             )
         }
@@ -987,7 +1014,6 @@ private fun FloatingBottomPillNav(
     modifier: Modifier = Modifier
 ) {
     val tokens = WallTheme.tokens
-    val glass = navigationGlassColors(frostedGlass, tokens.card)
     val destinations = WallDestination.entries
     val selectedIndex = destinations.indexOfFirst { dest ->
         if (dest == WallDestination.Home) {
@@ -1016,9 +1042,9 @@ private fun FloatingBottomPillNav(
             .widthIn(min = 264.dp, max = 312.dp)
             .fillMaxWidth()
             .height(56.dp)
-            .frostedBackdrop(backdrop, shape, glass?.tint ?: tokens.card),
+            .frostedBackdrop(backdrop, shape, tokens.card),
         shape = shape,
-        color = navigationSurfaceColor(tokens.card, glass, backdrop),
+        color = navigationSurfaceColor(tokens.card, tokens.frostedGlass, backdrop),
         border = if (backdrop == null) navigationSurfaceBorder(frostedGlass) else null,
         shadowElevation = 0.dp
     ) {
@@ -1032,10 +1058,10 @@ private fun FloatingBottomPillNav(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(WallRadius.pill))
-                        .background(glass?.selection ?: tokens.accent.copy(alpha = 0.22f))
+                        .background(if (tokens.frostedGlass) tokens.accent else tokens.accent.copy(alpha = 0.22f))
                         .border(
                             width = 1.dp,
-                            color = glass?.selectionBorder ?: tokens.accent.copy(alpha = 0.42f),
+                            color = if (tokens.frostedGlass) tokens.accent else tokens.accent.copy(alpha = 0.42f),
                             shape = RoundedCornerShape(WallRadius.pill)
                         )
                 )
@@ -1045,8 +1071,8 @@ private fun FloatingBottomPillNav(
                         dest = dest,
                         selected = index == selectedIndex,
                         expandState = expandStates[index],
-                        accentColor = glass?.foreground ?: tokens.accent,
-                        inactiveColor = glass?.mutedForeground ?: tokens.textSecondary,
+                        accentColor = if (tokens.frostedGlass) tokens.onAccent else tokens.accent,
+                        inactiveColor = tokens.textSecondary,
                         onClick = { onDestinationClick(dest) }
                     )
                 }
@@ -1194,7 +1220,22 @@ private fun AnimatedNavTabItem(
     }
 }
 
+private fun extractSharedImageUri(intent: Intent?): Uri? {
+    if (intent?.action != Intent.ACTION_SEND) return null
+    val type = intent.type
+    if (type != null && !type.startsWith("image/", ignoreCase = true)) return null
+    val streamUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    } else {
+        @Suppress("DEPRECATION")
+        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+    }
+    return streamUri ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+}
+
 private const val DETAIL_ROUTE_PREFIX = "detail/"
+private const val MATCHES_ROUTE_PREFIX = "matches/"
+private const val MATCHES_ROUTE = "matches/{screen}"
 private const val PROFILE_ROUTE = "profile"
 private const val ABOUT_ROUTE = "about"
 private const val COMMUNITY_ROUTE = "community"
@@ -1212,6 +1253,7 @@ private fun tabOrdinal(route: String?): Int = when (route) {
 
 private fun isDetailNavRoute(route: String?): Boolean =
     route?.startsWith(DETAIL_ROUTE_PREFIX) == true ||
+        route?.startsWith(MATCHES_ROUTE_PREFIX) == true ||
         route == PROFILE_ROUTE ||
         route == ABOUT_ROUTE ||
         route == COMMUNITY_DETAIL_ROUTE ||

@@ -105,6 +105,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -124,6 +125,7 @@ import coil.size.Precision
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.community.COMMUNITY_REPORT_REASONS
 import com.notayan.wallwidgy.community.CommunitySubmission
+import com.notayan.wallwidgy.community.cleanedMetadataItems
 import com.notayan.wallwidgy.community.formatFileSize
 import com.notayan.wallwidgy.community.needsAuthHeaderForUrl
 import com.notayan.wallwidgy.community.parseHexColorOrNull
@@ -193,7 +195,7 @@ fun CommunityWallpaperDetailScreen(
         return
     }
 
-    var mediaToken by remember { mutableStateOf<String?>(null) }
+    var mediaToken by remember { mutableStateOf<String?>(client.cachedMediaAccessToken()) }
     LaunchedEffect(Unit) {
         mediaToken = client.getMediaAccessToken()
     }
@@ -201,6 +203,13 @@ fun CommunityWallpaperDetailScreen(
     val isLowRamDevice = remember(context) {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         am?.isLowRamDevice == true || Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L
+    }
+    val density = LocalDensity.current
+    val decodeWidth = remember(config.screenWidthDp, density) {
+        (config.screenWidthDp * density.density).roundToInt().coerceAtLeast(720)
+    }
+    val decodeHeight = remember(config.screenHeightDp, density) {
+        (config.screenHeightDp * density.density).roundToInt().coerceAtLeast(720)
     }
 
     val thumbUrl = remember(current.thumbUrl, client.baseUrl) {
@@ -314,18 +323,23 @@ fun CommunityWallpaperDetailScreen(
         }
     }
 
-    // Progressive HD load matching WallpaperDetailScreen
-    LaunchedEffect(current.id, fullUrl, mediaToken) {
+    // Progressive HD load: starts at once, decodes to screen size, shares memory key with the viewer
+    LaunchedEffect(current.id, fullUrl, thumbUrl, mediaToken) {
         if (fullUrl == thumbUrl) {
             isHdLoaded = true
             isHdLoading = false
             return@LaunchedEffect
         }
+        if (needsAuthHeaderForUrl(fullUrl) && mediaToken.isNullOrBlank()) {
+            isHdLoading = true
+            return@LaunchedEffect
+        }
         isHdLoaded = false
         isHdLoading = true
-        delay(80L)
         val req = ImageRequest.Builder(context)
             .data(fullUrl)
+            .size(decodeWidth, decodeHeight)
+            .memoryCacheKey(fullUrl)
             .apply {
                 if (needsAuthHeaderForUrl(fullUrl) && !mediaToken.isNullOrBlank()) {
                     addHeader("Authorization", "Bearer $mediaToken")
@@ -342,6 +356,29 @@ fun CommunityWallpaperDetailScreen(
             isHdLoaded = true
         }
         isHdLoading = false
+    }
+
+    // Warm the previous and next thumbnails so swiping shows the artwork without a wait
+    LaunchedEffect(items, currentIndex, mediaToken) {
+        val loader = context.imageLoader
+        listOf(currentIndex - 1, currentIndex + 1).forEach { idx ->
+            val neighbor = items.getOrNull(idx) ?: return@forEach
+            val url = resolveMediaUrl(neighbor.thumbUrl, client.baseUrl)
+            val needsAuth = needsAuthHeaderForUrl(url)
+            if (needsAuth && mediaToken.isNullOrBlank()) return@forEach
+            val isDesktop = neighbor.orientation.equals("Desktop", ignoreCase = true)
+            val req = ImageRequest.Builder(context)
+                .data(url)
+                .memoryCacheKey(url)
+                .size(if (isDesktop) 540 else 340, if (isDesktop) 340 else 600)
+                .apply {
+                    if (needsAuth) addHeader("Authorization", "Bearer $mediaToken")
+                }
+                .precision(Precision.INEXACT)
+                .allowRgb565(isLowRamDevice)
+                .build()
+            loader.enqueue(req)
+        }
     }
 
     val displayAccentColor = remember(current.primaryColors, tokens.accent, tokens.frostedGlass) {
@@ -761,7 +798,7 @@ fun CommunityWallpaperDetailScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp))
+                            .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), opacity = 0.68f)
                             .pointerInput(Unit) {
                                 var dockDragY = 0f
                                 detectDragGestures(
@@ -924,7 +961,7 @@ fun CommunityWallpaperDetailScreen(
                     }
 
                     Surface(
-                        modifier = Modifier.fillMaxWidth().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true),
+                        modifier = Modifier.fillMaxWidth().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true, opacity = 0.68f),
                         shape = RoundedCornerShape(26.dp),
                         color = if (artworkBackdrop == null) tokens.card else Color.Transparent,
                         border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,
@@ -1247,31 +1284,33 @@ private fun CommunityArtworkStage(
             val itemFullUrl = remember(item.fullUrl, baseUrl) {
                 resolveMediaUrl(item.fullUrl, baseUrl)
             }
-            val thumbReq = remember(itemThumbUrl, mediaToken, isLowRamDevice, context) {
+            val thumbNeedsAuth = needsAuthHeaderForUrl(itemThumbUrl)
+            val thumbReq = remember(itemThumbUrl, mediaToken, thumbNeedsAuth, isLowRamDevice, context) {
                 ImageRequest.Builder(context)
-                    .data(itemThumbUrl)
+                    .data(if (thumbNeedsAuth && mediaToken.isNullOrBlank()) null else itemThumbUrl)
+                    .memoryCacheKey(itemThumbUrl)
                     .apply {
-                        if (needsAuthHeaderForUrl(itemThumbUrl) && !mediaToken.isNullOrBlank()) {
+                        if (thumbNeedsAuth && !mediaToken.isNullOrBlank()) {
                             addHeader("Authorization", "Bearer $mediaToken")
                         }
                     }
+                    .precision(Precision.INEXACT)
                     .allowRgb565(isLowRamDevice)
-                    .crossfade(160)
                     .build()
             }
-            val fullReq = remember(itemFullUrl, mediaToken, hdMemoryKey, isLowRamDevice, context) {
+            val fullNeedsAuth = needsAuthHeaderForUrl(itemFullUrl)
+            val fullReq = remember(itemFullUrl, mediaToken, fullNeedsAuth, isLowRamDevice, context) {
                 ImageRequest.Builder(context)
-                    .data(itemFullUrl)
+                    .data(if (fullNeedsAuth && mediaToken.isNullOrBlank()) null else itemFullUrl)
+                    .memoryCacheKey(itemFullUrl)
                     .apply {
-                        if (needsAuthHeaderForUrl(itemFullUrl) && !mediaToken.isNullOrBlank()) {
+                        if (fullNeedsAuth && !mediaToken.isNullOrBlank()) {
                             addHeader("Authorization", "Bearer $mediaToken")
                         }
-                        if (item.id == current.id) {
-                            hdMemoryKey?.let { memoryCacheKey(it) }
-                        }
                     }
+                    .precision(Precision.INEXACT)
                     .allowRgb565(isLowRamDevice)
-                    .crossfade(200)
+                    .crossfade(160)
                     .build()
             }
             Box(
@@ -1502,18 +1541,24 @@ private fun CommunityEditorialDetailsBody(
                 current.series?.let { DetailMetaRow("Series", it) }
                 current.artStyle?.let { DetailMetaRow("Style", it) }
                 current.mood?.let { DetailMetaRow("Mood", it) }
-                if (current.characterNames.isNotEmpty()) {
-                    DetailMetaRow("Characters", current.characterNames.joinToString(", "))
+                val cleanCharacters = remember(current.characterNames) {
+                    current.characterNames.cleanedMetadataItems()
+                }
+                if (cleanCharacters.isNotEmpty()) {
+                    DetailMetaRow("Characters", cleanCharacters.joinToString(", "))
                 }
             }
         }
 
-        if (current.tags.isNotEmpty()) {
+        val cleanTags = remember(current.tags) {
+            current.tags.cleanedMetadataItems()
+        }
+        if (cleanTags.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                current.tags.forEach { tag ->
+                cleanTags.forEach { tag ->
                     Text(
                         text = tag,
                         style = MaterialTheme.typography.labelSmall,

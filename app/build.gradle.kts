@@ -1,5 +1,3 @@
-import com.android.build.api.variant.FilterConfiguration
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -18,8 +16,8 @@ android {
         applicationId = "com.notayan.wallwidgy"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.0.1"
+        versionCode = 9
+        versionName = "2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,13 +34,10 @@ android {
             dimension = "distribution"
             isDefault = true
             buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
-            buildConfigField("boolean", "ENABLE_SEMANTIC_SEARCH", "true")
-            proguardFile("src/normal/keepRules/mediapipe.keep")
         }
         create("fdroid") {
             dimension = "distribution"
             buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
-            buildConfigField("boolean", "ENABLE_SEMANTIC_SEARCH", "false")
         }
     }
 
@@ -55,15 +50,6 @@ android {
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
             }
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = true
         }
     }
 
@@ -89,17 +75,6 @@ android {
     }
 }
 
-androidComponents {
-    onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
-        // ABI splits are configured globally. Keep only the universal APK for F-Droid.
-        variant.outputs.forEach { output ->
-            if (output.filters.any { it.filterType == FilterConfiguration.FilterType.ABI }) {
-                output.enabled.set(false)
-            }
-        }
-    }
-}
-
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -121,7 +96,6 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.browser)
-    "normalImplementation"(libs.mediapipe.tasks.text)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

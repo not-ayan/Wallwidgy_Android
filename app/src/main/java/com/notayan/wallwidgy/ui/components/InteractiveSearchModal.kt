@@ -2,6 +2,11 @@ package com.notayan.wallwidgy.ui.components
 
 import android.graphics.Bitmap
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -80,6 +85,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +119,40 @@ private val CURATED_SEARCH_TAGS = listOf(
     "Art"
 )
 
+internal fun wallpaperMatchesTerm(wp: Wallpaper, term: String): Boolean {
+    val meta = wp.data
+    val cd = meta?.characterDetails
+    return wp.fileName.contains(term, ignoreCase = true) ||
+        wp.category.contains(term, ignoreCase = true) ||
+        wp.resolution.contains(term, ignoreCase = true) ||
+        wp.orientation.contains(term, ignoreCase = true) ||
+        meta?.title?.contains(term, ignoreCase = true) == true ||
+        meta?.series?.contains(term, ignoreCase = true) == true ||
+        meta?.artStyle?.contains(term, ignoreCase = true) == true ||
+        meta?.mood?.contains(term, ignoreCase = true) == true ||
+        meta?.colorPalette?.contains(term, ignoreCase = true) == true ||
+        meta?.technique?.contains(term, ignoreCase = true) == true ||
+        meta?.environment?.contains(term, ignoreCase = true) == true ||
+        meta?.lighting?.contains(term, ignoreCase = true) == true ||
+        meta?.composition?.contains(term, ignoreCase = true) == true ||
+        meta?.type?.contains(term, ignoreCase = true) == true ||
+        meta?.sceneDescription?.contains(term, ignoreCase = true) == true ||
+        meta?.tags?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.primaryColors?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.secondaryColors?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.objects?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.textures?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.styleInfluences?.any { it.contains(term, ignoreCase = true) } == true ||
+        meta?.characterNames?.any { it.contains(term, ignoreCase = true) } == true ||
+        (cd != null && (
+            (cd.hairColor != null && cd.hairColor != "unknown" && cd.hairColor.contains(term, ignoreCase = true)) ||
+            (cd.eyeColor != null && cd.eyeColor != "unknown" && cd.eyeColor.contains(term, ignoreCase = true)) ||
+            (cd.clothingStyle != null && cd.clothingStyle != "unknown" && cd.clothingStyle.contains(term, ignoreCase = true)) ||
+            (cd.pose != null && cd.pose != "unknown" && cd.pose.contains(term, ignoreCase = true)) ||
+            (cd.facialExpression != null && cd.facialExpression != "unknown" && cd.facialExpression.contains(term, ignoreCase = true))
+        ))
+}
+
 internal fun filterInteractiveWallpapers(
     wallpapers: List<Wallpaper>,
     query: String,
@@ -125,33 +166,15 @@ internal fun filterInteractiveWallpapers(
         !activeTag.isNullOrBlank() -> activeTag
         else -> trimmed
     }
-    val terms = combinedQuery
-        .lowercase(Locale.US)
-        .split(Regex("\\s+"))
-        .filter { it.isNotBlank() }
 
-    return wallpapers.filter { wp ->
-        if (!platformFilter.isNullOrBlank() && !wp.orientation.equals(platformFilter, ignoreCase = true)) {
-            return@filter false
-        }
-        if (terms.isEmpty()) return@filter true
-        val meta = wp.data
-        terms.all { term ->
-            wp.fileName.contains(term, ignoreCase = true) ||
-                wp.category.contains(term, ignoreCase = true) ||
-                wp.resolution.contains(term, ignoreCase = true) ||
-                wp.orientation.contains(term, ignoreCase = true) ||
-                meta?.title?.contains(term, ignoreCase = true) == true ||
-                meta?.series?.contains(term, ignoreCase = true) == true ||
-                meta?.artStyle?.contains(term, ignoreCase = true) == true ||
-                meta?.mood?.contains(term, ignoreCase = true) == true ||
-                meta?.colorPalette?.contains(term, ignoreCase = true) == true ||
-                meta?.sceneDescription?.contains(term, ignoreCase = true) == true ||
-                meta?.tags?.any { it.contains(term, ignoreCase = true) } == true ||
-                meta?.primaryColors?.any { it.contains(term, ignoreCase = true) } == true ||
-                meta?.characterNames?.any { it.contains(term, ignoreCase = true) } == true
-        }
+    val orientationFiltered = if (platformFilter.isNullOrBlank()) {
+        wallpapers
+    } else {
+        wallpapers.filter { it.orientation.equals(platformFilter, ignoreCase = true) }
     }
+    if (combinedQuery.isBlank()) return orientationFiltered
+
+    return com.notayan.wallwidgy.search.SmartSearchRanker.rank(orientationFiltered, combinedQuery)
 }
 
 @Composable
@@ -160,11 +183,30 @@ fun InteractiveSearchModal(
     visible: Boolean,
     viewModel: WallpaperViewModel,
     onDismiss: () -> Unit,
-    onSelectWallpaper: (Wallpaper) -> Unit
+    onSelectWallpaper: (Wallpaper) -> Unit,
+    onMatchScreen: (String) -> Unit = {}
 ) {
     val tokens = WallTheme.tokens
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val cached = com.notayan.wallwidgy.wallpaper.WallpaperMatcher
+                    .cacheImageUriForMatching(context, uri)
+                if (cached != null) {
+                    viewModel.setMatchSourcePhoto(cached)
+                    focusManager.clearFocus()
+                    onMatchScreen("photo")
+                }
+            }
+        }
+    }
 
     val predictiveBackProgress = remember { Animatable(0f) }
 
@@ -188,6 +230,7 @@ fun InteractiveSearchModal(
 
     val allWallpapers by viewModel.allWallpapers.collectAsState()
     val favorites by viewModel.favorites.collectAsState()
+    val excludedFileNames by viewModel.excludedFileNames.collectAsState()
 
     val counts = remember(allWallpapers) {
         var desktop = 0
@@ -200,17 +243,74 @@ fun InteractiveSearchModal(
     var results by remember {
         mutableStateOf(
             if (visible) {
-                filterInteractiveWallpapers(allWallpapers, query, platformFilter, activeTag)
+                val allowed = if (excludedFileNames.isEmpty()) allWallpapers else allWallpapers.filter { it.fileName !in excludedFileNames }
+                filterInteractiveWallpapers(allowed, query, platformFilter, activeTag)
             } else {
                 emptyList()
             }
         )
     }
 
-    LaunchedEffect(allWallpapers, query, platformFilter, activeTag, visible) {
+    LaunchedEffect(allWallpapers, query, platformFilter, activeTag, visible, excludedFileNames) {
         if (!visible) return@LaunchedEffect
-        results = withContext(Dispatchers.Default) {
-            filterInteractiveWallpapers(allWallpapers, query, platformFilter, activeTag)
+        val allowed = withContext(Dispatchers.Default) {
+            if (excludedFileNames.isEmpty()) {
+                allWallpapers
+            } else {
+                allWallpapers.filter { it.fileName !in excludedFileNames }
+            }
+        }
+        // 1. Instant local SmartSearchRanker results (< 5 ms)
+        val localResults = withContext(Dispatchers.Default) {
+            filterInteractiveWallpapers(allowed, query, platformFilter, activeTag)
+        }
+        results = localResults
+
+        // 2. Refine with server-side bge-small-en-v1.5 semantic results when online
+        val trimmed = query.trim()
+        val tag = activeTag?.trim().orEmpty()
+        val combined = when {
+            tag.isNotEmpty() && trimmed.isNotEmpty() -> "$trimmed $tag"
+            tag.isNotEmpty() -> tag
+            else -> trimmed
+        }
+        if (combined.length < 2) return@LaunchedEffect
+        kotlinx.coroutines.delay(240)
+        val remoteHits = com.notayan.wallwidgy.search.RemoteSearchClient.searchIds(combined, limit = 120)
+            ?: return@LaunchedEffect
+        if (remoteHits.isEmpty()) return@LaunchedEffect
+
+        val platform = platformFilter
+        val blended = withContext(Dispatchers.Default) {
+            val base = if (platform.isNullOrBlank()) {
+                allowed
+            } else {
+                allowed.filter { it.orientation.equals(platform, ignoreCase = true) }
+            }
+            val byId = HashMap<String, Wallpaper>(base.size)
+            for (wp in base) byId[wp.fileName] = wp
+
+            val lowerQuery = combined.lowercase(Locale.US)
+            val terms = lowerQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val scores = LinkedHashMap<String, Double>()
+            for (hit in remoteHits) {
+                val wp = byId[hit.id] ?: continue
+                val localScore = com.notayan.wallwidgy.search.SmartSearchRanker.scoreWallpaper(wp, lowerQuery, terms)
+                scores[hit.id] = hit.score + (localScore * 0.14).coerceAtMost(0.45)
+            }
+            for (wp in localResults.take(40)) {
+                if (wp.fileName in scores) continue
+                val localScore = com.notayan.wallwidgy.search.SmartSearchRanker.scoreWallpaper(wp, lowerQuery, terms)
+                if (localScore >= 1.1) {
+                    scores[wp.fileName] = 0.50 + (localScore * 0.14).coerceAtMost(0.45)
+                }
+            }
+            scores.entries
+                .sortedByDescending { it.value }
+                .mapNotNull { byId[it.key] }
+        }
+        if (blended.isNotEmpty()) {
+            results = blended
         }
     }
 
@@ -384,48 +484,52 @@ fun InteractiveSearchModal(
 
                         WallHairlineDivider()
 
-                        // Filter pills row: All (N), Desktop (N), Mobile (N), and curated tags
-                        LazyRow(
+                        // Device selector row: All (N), Desktop icon + N, Mobile icon + N
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(tokens.bg.copy(alpha = 0.45f)),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            item(key = "all") {
-                                SearchFilterChip(
-                                    label = "All",
-                                    count = counts.first,
-                                    selected = platformFilter == null && activeTag == null,
-                                    onClick = {
-                                        platformFilter = null
-                                        activeTag = null
-                                    }
-                                )
-                            }
-                            item(key = "desktop") {
-                                SearchFilterChip(
-                                    label = "Desktop",
-                                    count = counts.second,
-                                    icon = WallIcons.Monitor,
-                                    selected = platformFilter == "Desktop",
-                                    onClick = {
-                                        platformFilter = if (platformFilter == "Desktop") null else "Desktop"
-                                    }
-                                )
-                            }
-                            item(key = "mobile") {
-                                SearchFilterChip(
-                                    label = "Mobile",
-                                    count = counts.third,
-                                    icon = WallIcons.Phone,
-                                    selected = platformFilter == "Mobile",
-                                    onClick = {
-                                        platformFilter = if (platformFilter == "Mobile") null else "Mobile"
-                                    }
-                                )
-                            }
+                            SearchFilterChip(
+                                label = "All",
+                                count = counts.first,
+                                selected = platformFilter == null && activeTag == null,
+                                onClick = {
+                                    platformFilter = null
+                                    activeTag = null
+                                }
+                            )
+                            SearchFilterChip(
+                                label = null,
+                                accessibilityLabel = "Desktop",
+                                count = counts.second,
+                                icon = WallIcons.Monitor,
+                                selected = platformFilter == "Desktop",
+                                onClick = {
+                                    platformFilter = if (platformFilter == "Desktop") null else "Desktop"
+                                }
+                            )
+                            SearchFilterChip(
+                                label = null,
+                                accessibilityLabel = "Mobile",
+                                count = counts.third,
+                                icon = WallIcons.Phone,
+                                selected = platformFilter == "Mobile",
+                                onClick = {
+                                    platformFilter = if (platformFilter == "Mobile") null else "Mobile"
+                                }
+                            )
+                        }
+
+                        // Category tags row, separate from the device selector
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             items(CURATED_SEARCH_TAGS, key = { it }) { tag ->
                                 val selected = activeTag.equals(tag, ignoreCase = true)
                                 SearchFilterChip(
@@ -434,6 +538,48 @@ fun InteractiveSearchModal(
                                     onClick = {
                                         activeTag = if (selected) null else tag
                                     }
+                                )
+                            }
+                        }
+
+                        // Device / photo visual match entry (collapses cleanly while typing)
+                        AnimatedVisibility(
+                            visible = query.isEmpty() && activeTag == null
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MatchQuickPill(
+                                    label = "Home",
+                                    icon = WallIcons.HomeOutlined,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onMatchScreen("home")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MatchQuickPill(
+                                    label = "Lock",
+                                    icon = WallIcons.Wallpaper,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onMatchScreen("lock")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MatchQuickPill(
+                                    label = "Photo",
+                                    icon = Icons.Outlined.Image,
+                                    onClick = {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -547,19 +693,69 @@ fun InteractiveSearchModal(
     }
 
 @Composable
-private fun SearchFilterChip(
+private fun MatchQuickPill(
     label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = WallTheme.tokens
+    val shape = RoundedCornerShape(WallRadius.pill)
+    val bgColor = if (tokens.frostedGlass) tokens.control.copy(alpha = 0.55f) else tokens.control
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bgColor)
+            .border(1.dp, tokens.border, shape)
+            .clickable(onClick = feedbackClick(onClick))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.textSecondary,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SearchFilterChip(
+    label: String?,
     selected: Boolean,
     onClick: () -> Unit,
     count: Int? = null,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    accessibilityLabel: String? = null
 ) {
     val tokens = WallTheme.tokens
-    Surface(
-        onClick = feedbackClick(onClick),
-        shape = RoundedCornerShape(WallRadius.pill),
-        color = if (selected) tokens.highContrastCta else tokens.control,
-        border = BorderStroke(1.dp, if (selected) tokens.highContrastCta else tokens.border)
+    val chipColor = when {
+        selected -> tokens.highContrastCta
+        tokens.frostedGlass -> tokens.control.copy(alpha = 0.55f)
+        else -> tokens.control
+    }
+    val shape = RoundedCornerShape(WallRadius.pill)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(shape)
+            .background(chipColor)
+            .border(1.dp, if (selected) tokens.highContrastCta else tokens.border, shape)
+            .clickable(onClick = feedbackClick(onClick))
+            .then(
+                if (accessibilityLabel != null) {
+                    Modifier.semantics { contentDescription = accessibilityLabel }
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -574,11 +770,13 @@ private fun SearchFilterChip(
                     modifier = Modifier.size(14.dp)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) tokens.onHighContrastCta else tokens.textSecondary
-            )
+            if (!label.isNullOrEmpty()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) tokens.onHighContrastCta else tokens.textSecondary
+                )
+            }
             if (count != null && count > 0) {
                 Text(
                     text = "$count",

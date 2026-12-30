@@ -66,6 +66,16 @@ val Wallpaper.mainUrl: String
 
 @Immutable
 @Serializable
+data class WallpaperCharacterDetails(
+    @SerialName("hair_color") val hairColor: String? = null,
+    @SerialName("eye_color") val eyeColor: String? = null,
+    @SerialName("clothing_style") val clothingStyle: String? = null,
+    val pose: String? = null,
+    @SerialName("facial_expression") val facialExpression: String? = null
+)
+
+@Immutable
+@Serializable
 data class WallpaperMetadata(
     val title: String? = null,
     val author: String? = null,
@@ -73,9 +83,20 @@ data class WallpaperMetadata(
     val series: String? = null,
     @SerialName("character_names") val characterNames: List<String>? = null,
     @SerialName("primary_colors") val primaryColors: List<String>? = null,
+    @SerialName("secondary_colors") val secondaryColors: List<String>? = null,
     @SerialName("color_palette") val colorPalette: String? = null,
     val mood: String? = null,
     val category: String? = null,
+    val technique: String? = null,
+    val environment: String? = null,
+    val lighting: String? = null,
+    val composition: String? = null,
+    @SerialName("art_quality") val artQuality: String? = null,
+    @SerialName("style_influences") val styleInfluences: List<String>? = null,
+    val objects: List<String>? = null,
+    val textures: List<String>? = null,
+    val type: String? = null,
+    @SerialName("character_details") val characterDetails: WallpaperCharacterDetails? = null,
     val tags: List<String>? = null,
     @SerialName("scene_description") val sceneDescription: String? = null
 )

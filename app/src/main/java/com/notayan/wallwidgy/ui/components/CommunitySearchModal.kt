@@ -75,6 +75,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -338,48 +340,52 @@ fun CommunitySearchModal(
 
                     WallHairlineDivider()
 
-                    // Filter pills row
-                    LazyRow(
+                    // Device selector row: All (N), Desktop icon + N, Mobile icon + N
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(tokens.bg.copy(alpha = 0.45f)),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        item(key = "all") {
-                            CommunitySearchChip(
-                                label = "All",
-                                count = counts.first,
-                                selected = orientationFilter == "All" && activeCategory == "All",
-                                onClick = {
-                                    orientationFilter = "All"
-                                    activeCategory = "All"
-                                }
-                            )
-                        }
-                        item(key = "desktop") {
-                            CommunitySearchChip(
-                                label = "Desktop",
-                                count = counts.second,
-                                icon = WallIcons.Monitor,
-                                selected = orientationFilter == "Desktop",
-                                onClick = {
-                                    orientationFilter = if (orientationFilter == "Desktop") "All" else "Desktop"
-                                }
-                            )
-                        }
-                        item(key = "mobile") {
-                            CommunitySearchChip(
-                                label = "Mobile",
-                                count = counts.third,
-                                icon = WallIcons.Phone,
-                                selected = orientationFilter == "Mobile",
-                                onClick = {
-                                    orientationFilter = if (orientationFilter == "Mobile") "All" else "Mobile"
-                                }
-                            )
-                        }
+                        CommunitySearchChip(
+                            label = "All",
+                            count = counts.first,
+                            selected = orientationFilter == "All" && activeCategory == "All",
+                            onClick = {
+                                orientationFilter = "All"
+                                activeCategory = "All"
+                            }
+                        )
+                        CommunitySearchChip(
+                            label = null,
+                            accessibilityLabel = "Desktop",
+                            count = counts.second,
+                            icon = WallIcons.Monitor,
+                            selected = orientationFilter == "Desktop",
+                            onClick = {
+                                orientationFilter = if (orientationFilter == "Desktop") "All" else "Desktop"
+                            }
+                        )
+                        CommunitySearchChip(
+                            label = null,
+                            accessibilityLabel = "Mobile",
+                            count = counts.third,
+                            icon = WallIcons.Phone,
+                            selected = orientationFilter == "Mobile",
+                            onClick = {
+                                orientationFilter = if (orientationFilter == "Mobile") "All" else "Mobile"
+                            }
+                        )
+                    }
+
+                    // Category tags row, separate from the device selector
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         items(COMMUNITY_CATEGORIES, key = { it }) { cat ->
                             val selected = activeCategory == cat
                             CommunitySearchChip(
@@ -531,18 +537,32 @@ fun CommunitySearchModal(
 
 @Composable
 private fun CommunitySearchChip(
-    label: String,
+    label: String?,
     selected: Boolean,
     onClick: () -> Unit,
     count: Int? = null,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    accessibilityLabel: String? = null
 ) {
     val tokens = WallTheme.tokens
-    Surface(
-        onClick = feedbackClick(onClick),
-        shape = RoundedCornerShape(WallRadius.pill),
-        color = if (selected) tokens.highContrastCta else tokens.control,
-        border = BorderStroke(1.dp, if (selected) tokens.highContrastCta else tokens.border)
+    val chipColor = when {
+        selected -> tokens.highContrastCta
+        tokens.frostedGlass -> tokens.control.copy(alpha = 0.55f)
+        else -> tokens.control
+    }
+    val shape = RoundedCornerShape(WallRadius.pill)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(shape)
+            .background(chipColor)
+            .border(1.dp, if (selected) tokens.highContrastCta else tokens.border, shape)
+            .clickable(onClick = feedbackClick(onClick))
+            .then(
+                if (accessibilityLabel != null) {
+                    Modifier.semantics { contentDescription = accessibilityLabel }
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -557,11 +577,13 @@ private fun CommunitySearchChip(
                     modifier = Modifier.size(14.dp)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) tokens.onHighContrastCta else tokens.textSecondary
-            )
+            if (!label.isNullOrEmpty()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) tokens.onHighContrastCta else tokens.textSecondary
+                )
+            }
             if (count != null && count > 0) {
                 Text(
                     text = "$count",

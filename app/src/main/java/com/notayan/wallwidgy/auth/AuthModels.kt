@@ -59,6 +59,7 @@ data class AppAccountSnapshot(
     val backdrop: String? = null,
     val favorites: List<String> = emptyList(),
     val setups: List<AppUserSetup> = emptyList(),
+    val hiddenKeywords: List<String> = emptyList(),
     val syncedAt: Long = 0L,
     val session: AppSessionSummary? = null
 )
@@ -102,6 +103,19 @@ internal data class SingleFavoriteMutationRequest(
 internal data class SetupUpdateRequest(
     val setups: List<AppUserSetup>? = null,
     val backdrop: String? = null
+)
+
+@Serializable
+internal data class HiddenKeywordsSyncRequest(
+    val hiddenKeywords: List<String>
+)
+
+@Serializable
+internal data class SetupsUpdateResponse(
+    val success: Boolean = false,
+    val setups: List<AppUserSetup> = emptyList(),
+    val backdrop: String? = null,
+    val syncedAt: Long = 0L
 )
 
 @Serializable

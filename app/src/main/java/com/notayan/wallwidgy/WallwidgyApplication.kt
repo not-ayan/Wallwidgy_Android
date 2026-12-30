@@ -32,16 +32,16 @@ class WallwidgyApplication : Application(), Configuration.Provider, ImageLoaderF
             .okHttpClient { NetworkModule.okHttpClient.newBuilder().cache(null).build() }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(if (isLowRamDevice) 0.16 else 0.22)
+                    .maxSizePercent(if (isLowRamDevice) 0.20 else 0.28)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_cache"))
-                    .maxSizeBytes(if (isLowRamDevice) 96L * 1024L * 1024L else 150L * 1024L * 1024L)
+                    .maxSizeBytes(if (isLowRamDevice) 128L * 1024L * 1024L else 200L * 1024L * 1024L)
                     .build()
             }
-            .bitmapFactoryMaxParallelism(if (isLowRamDevice) 2 else 3)
+            .bitmapFactoryMaxParallelism(if (isLowRamDevice) 2 else 4)
             .respectCacheHeaders(false)
             .allowHardware(!isLowRamDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             .allowRgb565(true)

@@ -130,10 +130,8 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.network.DohMode
 import com.notayan.wallwidgy.ui.theme.AppIconManager
 import com.notayan.wallwidgy.ui.theme.AppIconOption
-import com.notayan.wallwidgy.ui.theme.GlassTint
 import com.notayan.wallwidgy.ui.theme.WallTheme
 import com.notayan.wallwidgy.ui.theme.tabular
-import com.notayan.wallwidgy.ui.viewmodel.ModelState
 import com.notayan.wallwidgy.ui.viewmodel.UpdateState
 import com.notayan.wallwidgy.ui.viewmodel.WallpaperViewModel
 import com.notayan.wallwidgy.update.UpdateManager
@@ -499,7 +497,8 @@ private enum class AboutSectionKey {
     Sources,
     Network,
     Platform,
-    SmartSearch,
+    AntiFilter,
+    GeminiVision,
     Creator,
     Appearance,
     Diagnostics,
@@ -514,9 +513,8 @@ private val WideAboutSections = buildList {
     add(AboutSectionKey.Sources)
     add(AboutSectionKey.Network)
     add(AboutSectionKey.Platform)
-    if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) {
-        add(AboutSectionKey.SmartSearch)
-    }
+    add(AboutSectionKey.AntiFilter)
+    add(AboutSectionKey.GeminiVision)
     add(AboutSectionKey.Creator)
     add(AboutSectionKey.Appearance)
     add(AboutSectionKey.Diagnostics)
@@ -530,9 +528,8 @@ private val CompactAboutSections = buildList {
     add(AboutSectionKey.FeedPreview)
     add(AboutSectionKey.Sources)
     add(AboutSectionKey.Network)
-    if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) {
-        add(AboutSectionKey.SmartSearch)
-    }
+    add(AboutSectionKey.AntiFilter)
+    add(AboutSectionKey.GeminiVision)
     add(AboutSectionKey.Appearance)
     add(AboutSectionKey.Platform)
     add(AboutSectionKey.Diagnostics)
@@ -556,7 +553,8 @@ private fun AboutSectionContent(
         AboutSectionKey.Sources -> IndexManagementSection(viewModel = viewModel, context = context)
         AboutSectionKey.Network -> NetworkDohSection(viewModel = viewModel)
         AboutSectionKey.Platform -> PlatformSection()
-        AboutSectionKey.SmartSearch -> SmartSearchSection(viewModel = viewModel, context = context)
+        AboutSectionKey.AntiFilter -> AntiFilterSection(viewModel = viewModel)
+        AboutSectionKey.GeminiVision -> GeminiVisionKeySection(viewModel = viewModel, context = context)
         AboutSectionKey.Creator -> CreatorSection(
             creatorAge = creatorAge,
             isBirthday = isBirthday,
@@ -1305,69 +1303,164 @@ private fun AddCustomIndexUrlRow(onAdd: (String) -> Unit) {
 }
 
 @Composable
-private fun SmartSearchSection(
-    viewModel: WallpaperViewModel,
-    context: Context
-) {
+private fun GeminiVisionKeySection(viewModel: WallpaperViewModel, context: Context) {
     val tokens = WallTheme.tokens
-    val semanticEnabled by viewModel.semanticSearchEnabled.collectAsState()
-    val modelState by viewModel.semanticModelState.collectAsState()
+    val savedKey by viewModel.geminiApiKey.collectAsState()
+    val savedModel by viewModel.geminiModel.collectAsState()
+    var draft by remember(savedKey) { mutableStateOf(savedKey) }
+    val hasChanges = draft.trim() != savedKey.trim()
+    val models = listOf(
+        "gemini-3.5-flash" to "3.5 Flash",
+        "gemini-3.5-flash-lite" to "3.5 Lite",
+        "gemini-3.1-flash-lite" to "3.1 Lite"
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        WallSectionHeading(title = "Smart search")
-
-        WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        WallSectionHeading(
+            title = "Image search fallback",
+            trailing = if (savedKey.isNotBlank()) "Key saved" else "Optional"
+        )
+        WallHairlineCard(contentPadding = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Matches wallpaper descriptions and concepts on-device using local text embeddings.",
+                    text = "If Wallwidgy's vision service is busy or capped, images are sent directly to Google's Gemini API using your own key (not through Wallwidgy servers). The key is encrypted on this device with Android Keystore.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
-
-                val modelSubtitle = when (val s = modelState) {
-                    is ModelState.NotDownloaded -> "Model not downloaded (~15 MB)"
-                    is ModelState.Downloading -> "Downloading model: ${s.progress}%"
-                    is ModelState.Ready -> "Model ready offline"
-                    is ModelState.Error -> "Error: ${s.message}"
-                }
-                SettingsToggleRow(
-                    title = "On-device concept search",
-                    subtitle = modelSubtitle,
-                    checked = semanticEnabled,
-                    enabled = modelState !is ModelState.Downloading,
-                    onCheckedChange = { viewModel.setSemanticSearchEnabled(context, it) }
+                WallSecondaryPillButton(
+                    text = "Get a free key from Google AI Studio",
+                    onClick = { openUrl(context, "https://aistudio.google.com/apikey") },
+                    modifier = Modifier.fillMaxWidth()
                 )
-
-                when (val s = modelState) {
-                    is ModelState.Ready -> {
-                        WallSecondaryPillButton(
-                            text = "Delete model",
-                            icon = Icons.Outlined.DeleteOutline,
-                            onClick = { viewModel.deleteSemanticModel(context) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    is ModelState.Error, is ModelState.NotDownloaded -> {
-                        if (semanticEnabled) {
-                            WallPrimaryPillButton(
-                                text = "Download model",
-                                icon = Icons.Outlined.Download,
-                                onClick = { viewModel.downloadSemanticModel(context) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    models.forEach { (id, label) ->
+                        val selected = savedModel == id
+                        Surface(
+                            onClick = { viewModel.setGeminiModel(id) },
+                            shape = RoundedCornerShape(WallRadius.pill),
+                            color = if (selected) tokens.highContrastCta else tokens.control,
+                            border = BorderStroke(1.dp, if (selected) tokens.highContrastCta else tokens.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) tokens.onHighContrastCta else tokens.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-                    is ModelState.Downloading -> {
-                        LinearProgressIndicator(
-                            progress = { s.progress / 100f },
-                            color = tokens.accent,
-                            trackColor = tokens.control,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(WallRadius.pill))
+                }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("Paste Gemini API key (AIza...)") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (savedKey.isNotBlank() || draft.isNotBlank()) {
+                        WallSecondaryPillButton(
+                            text = "Clear",
+                            onClick = {
+                                draft = ""
+                                viewModel.setGeminiApiKey("")
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                    WallPrimaryPillButton(
+                        text = "Save",
+                        enabled = hasChanges,
+                        onClick = { viewModel.setGeminiApiKey(draft) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AntiFilterSection(viewModel: WallpaperViewModel) {
+    val tokens = WallTheme.tokens
+    val savedRaw by viewModel.excludedKeywordsRaw.collectAsState()
+    val savedList by viewModel.excludedKeywords.collectAsState()
+    val excludedCount by viewModel.excludedFileNames.collectAsState()
+    var draft by remember(savedRaw) { mutableStateOf(savedRaw) }
+    val hasChanges = draft.trim() != savedRaw.trim()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        WallSectionHeading(title = "Hidden keywords")
+
+        WallHairlineCard(contentPadding = PaddingValues(18.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Warning: Experimental and may not work properly. Filtering relies on wallpaper metadata and tags, so some matching wallpapers might still appear or be hidden unintentionally.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Words to hide (comma separated)") },
+                    placeholder = { Text("e.g. cars, dark, naruto", color = tokens.textSecondary) },
+                    singleLine = false,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(WallRadius.control),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = tokens.accent,
+                        unfocusedBorderColor = tokens.border,
+                        focusedTextColor = tokens.textPrimary,
+                        unfocusedTextColor = tokens.textPrimary,
+                        focusedLabelColor = tokens.accent,
+                        unfocusedLabelColor = tokens.textSecondary,
+                        cursorColor = tokens.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (savedList.isNotEmpty()) {
+                    Text(
+                        text = "Hiding ${excludedCount.size} wallpapers (${savedList.joinToString(", ")})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textSecondary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (savedRaw.isNotEmpty() || draft.isNotEmpty()) {
+                        WallSecondaryPillButton(
+                            text = "Clear",
+                            onClick = {
+                                draft = ""
+                                viewModel.setExcludedKeywordsRaw("")
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    WallPrimaryPillButton(
+                        text = if (hasChanges) "Save" else "Saved",
+                        enabled = hasChanges,
+                        onClick = { viewModel.setExcludedKeywordsRaw(draft) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -1384,7 +1477,7 @@ private fun AppearanceSection(
     val coroutineScope = rememberCoroutineScope()
 
     val frostedGlassEnabled by viewModel.frostedGlassEnabled.collectAsState()
-    val glassTint by viewModel.glassTint.collectAsState(initial = "")
+    val useSystemFont by viewModel.useSystemFont.collectAsState()
     val currentMonetEnabled by viewModel.monetEnabled.collectAsState()
     val currentAccentColor by viewModel.customAccentColor.collectAsState()
     val recentColors by viewModel.recentColors.collectAsState()
@@ -1437,28 +1530,26 @@ private fun AppearanceSection(
                     onCheckedChange = viewModel::setFrostedGlassEnabled
                 )
                 if (frostedGlassEnabled) {
-                    Text("Glass tint", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val selected = GlassTint.fromPreference(glassTint)
-                        GlassTint.entries.forEach { tint ->
-                            FilterChip(
-                                selected = selected == tint,
-                                onClick = { viewModel.setGlassTint(tint.name) },
-                                label = { Text(tint.label) }
-                            )
-                        }
-                    }
                     Text(
-                        "Turn off Frosted glass to return to your regular accent colors.",
+                        "Glass surfaces are tinted from your accent color below.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
                 }
-                if (!frostedGlassEnabled) {
-                    WallHairlineDivider()
 
-                    SettingsToggleRow(
-                        title = "Dynamic color (Monet)",
+                WallHairlineDivider()
+
+                SettingsToggleRow(
+                    title = "Use system font",
+                    subtitle = "Use your device font. Turn off to use the Aspekta font.",
+                    checked = useSystemFont,
+                    onCheckedChange = viewModel::setUseSystemFont
+                )
+
+                WallHairlineDivider()
+
+                SettingsToggleRow(
+                    title = "Dynamic color (Monet)",
                         subtitle = "Derive accent color from system wallpaper on Android 12+.",
                         checked = localMonetEnabled,
                         onCheckedChange = onMonetChange
@@ -1525,10 +1616,9 @@ private fun AppearanceSection(
                         )
                     }
 
-                    WallHairlineDivider()
+                WallHairlineDivider()
 
-                    AppIconSwitcherBlock(context = context)
-                }
+                AppIconSwitcherBlock(context = context)
             }
         }
     }

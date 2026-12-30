@@ -484,47 +484,10 @@ private fun HomeTopNavigationOverlay(
     val haptic = LocalHapticFeedback.current
     val isOverHero = showHero && isGridScrolledOverHeroState.value
 
-    // Animates in Draw phase only (zero recomposition during fade transition)
-    val solidBackdropAnim = remember { Animatable(if (isOverHero) 0f else 1f) }
-    LaunchedEffect(isOverHero) {
-        solidBackdropAnim.animateTo(
-            targetValue = if (isOverHero) 0f else 1f,
-            animationSpec = tween(durationMillis = 200, easing = WallMotion.MoveEase)
-        )
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { onHeightChanged(it.height) }
-            .drawWithCache {
-                val heroGradient = Brush.verticalGradient(
-                    0.0f to Color(0x88000000),
-                    0.72f to Color(0x40000000),
-                    1.0f to Color.Transparent,
-                    startY = 0f,
-                    endY = size.height
-                )
-                val featherHeight = 24.dp.toPx().coerceAtMost(size.height * 0.3f)
-                val solidEndFraction = ((size.height - featherHeight) / size.height.coerceAtLeast(1f))
-                    .coerceIn(0.65f, 0.95f)
-                val scrolledBackdrop = Brush.verticalGradient(
-                    0.0f to tokens.bg,
-                    solidEndFraction to tokens.bg.copy(alpha = 0.96f),
-                    1.0f to Color.Transparent,
-                    startY = 0f,
-                    endY = size.height
-                )
-                onDrawBehind {
-                    val solidAlpha = solidBackdropAnim.value
-                    if (solidAlpha < 0.99f) {
-                        drawRect(brush = heroGradient, alpha = 1f - solidAlpha)
-                    }
-                    if (solidAlpha > 0.01f) {
-                        drawRect(brush = scrolledBackdrop, alpha = solidAlpha)
-                    }
-                }
-            }
             .statusBarsPadding()
             .padding(bottom = 12.dp)
     ) {
@@ -1177,12 +1140,20 @@ private fun OrientationControlPill(
         label = "orient_container_border"
     )
     val indicatorColor by animateColorAsState(
-        targetValue = if (overHero && backdrop == null) Color(0x3DFFFFFF) else tokens.accent.copy(alpha = 0.22f),
+        targetValue = when {
+            overHero && backdrop == null -> Color(0x3DFFFFFF)
+            tokens.frostedGlass -> tokens.accent
+            else -> tokens.accent.copy(alpha = 0.22f)
+        },
         animationSpec = WallMotion.ColorSpring,
         label = "orient_indicator_bg"
     )
     val indicatorBorder by animateColorAsState(
-        targetValue = if (overHero && backdrop == null) Color(0x52FFFFFF) else tokens.accent.copy(alpha = 0.42f),
+        targetValue = when {
+            overHero && backdrop == null -> Color(0x52FFFFFF)
+            tokens.frostedGlass -> tokens.accent
+            else -> tokens.accent.copy(alpha = 0.42f)
+        },
         animationSpec = WallMotion.ColorSpring,
         label = "orient_indicator_border"
     )
@@ -1285,7 +1256,11 @@ private fun OrientationSegmentItem(
     onClick: () -> Unit
 ) {
     val tokens = WallTheme.tokens
-    val activeFg = if (overHero) Color.White else tokens.accent
+    val activeFg = when {
+        overHero -> Color.White
+        tokens.frostedGlass -> tokens.onAccent
+        else -> tokens.accent
+    }
     val inactiveFg = if (overHero) Color.White.copy(alpha = 0.72f) else tokens.textSecondary
     val fgColor by animateColorAsState(
         targetValue = if (selected) activeFg else inactiveFg,

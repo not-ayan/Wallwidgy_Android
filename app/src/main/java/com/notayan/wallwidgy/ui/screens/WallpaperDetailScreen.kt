@@ -807,7 +807,7 @@ fun WallpaperDetailScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp))
+                        .artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), opacity = 0.68f)
                         .pointerInput(Unit) {
                             var dockDragY = 0f
                             detectDragGestures(
@@ -993,7 +993,7 @@ fun WallpaperDetailScreen(
                 }
 
                 Surface(
-                    modifier = Modifier.fillMaxSize().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true),
+                    modifier = Modifier.fillMaxSize().artworkGlass(artworkBackdrop, RoundedCornerShape(26.dp), broadSurface = true, opacity = 0.68f),
                     shape = RoundedCornerShape(26.dp),
                     color = if (artworkBackdrop == null) tokens.card else Color.Transparent,
                     border = if (artworkBackdrop == null) BorderStroke(1.dp, tokens.borderStrong) else null,

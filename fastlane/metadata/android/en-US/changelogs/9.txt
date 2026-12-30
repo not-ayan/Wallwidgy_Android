@@ -1,0 +1,7 @@
+- Manage synced setups directly in-app with a horizontal carousel
+- Detect active device wallpapers and find the closest Wallwidgy match
+- Upgraded search with full metadata, color names, synonyms, and typo tolerance
+- Added Hidden keywords setting (experimental)
+- Community screen polish, frosted glass rules dialog, and fixed side scrollbar
+- Removed on-device search model dependency for much smaller APKs
+- Disabled ABI splits for F-Droid builds

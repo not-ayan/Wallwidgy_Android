@@ -40,8 +40,8 @@ class FavoritesRepository(val context: Context) {
     private val DEFAULT_INDEX_ENABLED_KEY = booleanPreferencesKey("default_index_enabled")
     private val CUSTOM_INDICES_KEY = stringSetPreferencesKey("custom_indices")
     private val ENABLED_CUSTOM_INDICES_KEY = stringSetPreferencesKey("enabled_custom_indices")
-    private val GLASS_TINT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("glass_tint")
     private val FROSTED_GLASS_ENABLED_KEY = booleanPreferencesKey("frosted_glass_enabled")
+    private val USE_SYSTEM_FONT_KEY = booleanPreferencesKey("use_system_font")
     private val MONET_ENABLED_KEY = booleanPreferencesKey("monet_enabled")
     private val CUSTOM_ACCENT_COLOR_KEY = androidx.datastore.preferences.core.intPreferencesKey("custom_accent_color")
     private val RECENT_COLORS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("recent_colors_csv")
@@ -62,12 +62,17 @@ class FavoritesRepository(val context: Context) {
     private val ROTATION_LAST_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_file")
     private val ROTATION_LAST_LOCK_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_lock_file")
     private val ROTATION_LAST_ERROR_KEY = androidx.datastore.preferences.core.stringPreferencesKey("rotation_last_error")
-    private val SEMANTIC_SEARCH_ENABLED_KEY = booleanPreferencesKey("semantic_search_enabled")
+    private val EXCLUDED_KEYWORDS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("excluded_keywords")
     private val HERO_HEADER_ENABLED_KEY = booleanPreferencesKey("hero_header_enabled")
     private val AUTO_HD_LOAD_ENABLED_KEY = booleanPreferencesKey("auto_hd_load_enabled")
     private val SETTINGS_HINT_SEEN_KEY = booleanPreferencesKey("settings_hint_seen")
     private val SKIPPED_UPDATE_VERSION_KEY = androidx.datastore.preferences.core.stringPreferencesKey("skipped_update_version")
     private val DOH_MODE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("doh_mode")
+    private val MATCH_CACHE_HOME_ID_KEY = androidx.datastore.preferences.core.intPreferencesKey("match_cache_v2_home_id")
+    private val MATCH_CACHE_HOME_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("match_cache_v2_home_file")
+    private val MATCH_CACHE_LOCK_ID_KEY = androidx.datastore.preferences.core.intPreferencesKey("match_cache_v2_lock_id")
+    private val MATCH_CACHE_LOCK_FILE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("match_cache_v2_lock_file")
+    private val GEMINI_MODEL_KEY = androidx.datastore.preferences.core.stringPreferencesKey("gemini_vision_model")
 
     val favorites: Flow<Set<String>> = context.dataStore.data
         .map { preferences ->
@@ -93,12 +98,12 @@ class FavoritesRepository(val context: Context) {
         }
         .distinctUntilChanged()
 
-    val glassTint: Flow<String> = context.dataStore.data
-        .map { preferences -> preferences[GLASS_TINT_KEY].orEmpty() }
-        .distinctUntilChanged()
-
     val frostedGlassEnabled: Flow<Boolean> = context.dataStore.data
         .map { preferences -> preferences[FROSTED_GLASS_ENABLED_KEY] ?: false }
+        .distinctUntilChanged()
+
+    val useSystemFont: Flow<Boolean> = context.dataStore.data
+        .map { preferences -> preferences[USE_SYSTEM_FONT_KEY] ?: true }
         .distinctUntilChanged()
 
     val monetEnabled: Flow<Boolean> = context.dataStore.data
@@ -223,9 +228,9 @@ class FavoritesRepository(val context: Context) {
         }
         .distinctUntilChanged()
 
-    val semanticSearchEnabled: Flow<Boolean> = context.dataStore.data
+    val excludedKeywordsRaw: Flow<String> = context.dataStore.data
         .map { preferences ->
-            preferences[SEMANTIC_SEARCH_ENABLED_KEY] ?: false
+            preferences[EXCLUDED_KEYWORDS_KEY] ?: ""
         }
         .distinctUntilChanged()
 
@@ -256,6 +261,12 @@ class FavoritesRepository(val context: Context) {
     val dohMode: Flow<String> = context.dataStore.data
         .map { preferences ->
             preferences[DOH_MODE_KEY] ?: "auto"
+        }
+        .distinctUntilChanged()
+
+    val geminiModel: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[GEMINI_MODEL_KEY] ?: "gemini-3.5-flash"
         }
         .distinctUntilChanged()
 
@@ -295,13 +306,15 @@ class FavoritesRepository(val context: Context) {
         }
     }
 
-    suspend fun setGlassTint(tint: String) {
-        context.dataStore.edit { preferences -> preferences[GLASS_TINT_KEY] = tint }
-    }
-
     suspend fun setFrostedGlassEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[FROSTED_GLASS_ENABLED_KEY] = enabled
+        }
+    }
+
+    suspend fun setUseSystemFont(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[USE_SYSTEM_FONT_KEY] = enabled
         }
     }
 
@@ -472,9 +485,14 @@ class FavoritesRepository(val context: Context) {
         )
     }
 
-    suspend fun setSemanticSearchEnabled(enabled: Boolean) {
+    suspend fun setExcludedKeywordsRaw(raw: String) {
         context.dataStore.edit { preferences ->
-            preferences[SEMANTIC_SEARCH_ENABLED_KEY] = enabled
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) {
+                preferences.remove(EXCLUDED_KEYWORDS_KEY)
+            } else {
+                preferences[EXCLUDED_KEYWORDS_KEY] = cleaned
+            }
         }
     }
 
@@ -509,6 +527,35 @@ class FavoritesRepository(val context: Context) {
     suspend fun setDohMode(mode: String) {
         context.dataStore.edit { preferences ->
             preferences[DOH_MODE_KEY] = mode
+        }
+    }
+
+    suspend fun getCachedScreenMatch(isLock: Boolean, wallpaperId: Int): String? {
+        if (wallpaperId < 0) return null
+        val preferences = context.dataStore.data.first()
+        val idKey = if (isLock) MATCH_CACHE_LOCK_ID_KEY else MATCH_CACHE_HOME_ID_KEY
+        val fileKey = if (isLock) MATCH_CACHE_LOCK_FILE_KEY else MATCH_CACHE_HOME_FILE_KEY
+        return if (preferences[idKey] == wallpaperId) {
+            preferences[fileKey]?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+
+    suspend fun saveCachedScreenMatch(isLock: Boolean, wallpaperId: Int, fileName: String) {
+        if (wallpaperId < 0 || fileName.isBlank()) return
+        context.dataStore.edit { preferences ->
+            val idKey = if (isLock) MATCH_CACHE_LOCK_ID_KEY else MATCH_CACHE_HOME_ID_KEY
+            val fileKey = if (isLock) MATCH_CACHE_LOCK_FILE_KEY else MATCH_CACHE_HOME_FILE_KEY
+            preferences[idKey] = wallpaperId
+            preferences[fileKey] = fileName
+        }
+    }
+
+    suspend fun setGeminiModel(model: String) {
+        context.dataStore.edit { preferences ->
+            val cleaned = model.trim().ifEmpty { "gemini-3.5-flash" }
+            preferences[GEMINI_MODEL_KEY] = cleaned
         }
     }
 }

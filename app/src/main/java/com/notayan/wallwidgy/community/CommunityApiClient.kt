@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import com.notayan.wallwidgy.auth.AppAuthManager
+import com.notayan.wallwidgy.network.NetworkModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -50,10 +51,30 @@ class CommunityApiClient internal constructor(
     }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var cachedMediaToken: String? = null
+
     val baseUrl: String
         get() = authManager.apiBaseUrl
 
-    suspend fun getMediaAccessToken(): String? = authManager.getAccessTokenForMedia()
+    suspend fun getMediaAccessToken(): String? =
+        authManager.getAccessTokenForMedia()?.also { cachedMediaToken = it }
+
+    fun cachedMediaAccessToken(): String? = cachedMediaToken
+
+    suspend fun getCommunityConfig(): Result<CommunityConfig> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/v1/app/community/config")
+                .get()
+                .build()
+            NetworkModule.okHttpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("Failed to load community rules (${res.code})")
+                val body = res.body?.string() ?: throw IOException("Empty community config response")
+                json.decodeFromString(CommunityConfig.serializer(), body)
+            }
+        }
+    }
 
     suspend fun listCommunity(
         category: String? = null,

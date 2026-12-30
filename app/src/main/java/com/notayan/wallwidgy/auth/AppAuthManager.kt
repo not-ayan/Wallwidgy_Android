@@ -109,6 +109,7 @@ object AuthConstants {
     const val CLIENT_ID = "wallwidgy-android"
     const val REDIRECT_URI = "wallwidgy://auth/callback"
     const val DEFAULT_SCOPE = "profile favorites setups"
+    const val MAX_SETUPS = 4
     const val PENDING_AUTH_TTL_MS = 10 * 60 * 1000L
     private const val ACCESS_EXPIRY_LEEWAY_MS = 30_000L
 
@@ -362,6 +363,58 @@ internal class AppAuthManager(
                         updateStoredSnapshot(current.copy(favorites = parsed.favorites, syncedAt = parsed.syncedAt))
                     }
                     parsed.favorites
+                }
+            }
+        }
+
+    suspend fun updateSetups(setups: List<AppUserSetup>): Result<List<AppUserSetup>> =
+        withContext(Dispatchers.IO) {
+            updateSyncingFlag(true)
+            runCatching {
+                val payload = json.encodeToString(
+                    SetupUpdateRequest.serializer(),
+                    SetupUpdateRequest(setups = setups.take(AuthConstants.MAX_SETUPS))
+                )
+                val req = Request.Builder()
+                    .url("${baseUrl.trimEnd('/')}/api/v1/app/setups")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                executeAuthorizedCall(req) { response ->
+                    val bodyStr = response.body?.string() ?: throw IOException("Empty setups response")
+                    val parsed = json.decodeFromString(SetupsUpdateResponse.serializer(), bodyStr)
+                    val current = (_authState.value as? AuthState.SignedIn)?.snapshot
+                    if (current != null) {
+                        updateStoredSnapshot(
+                            current.copy(
+                                setups = parsed.setups,
+                                backdrop = parsed.backdrop ?: current.backdrop,
+                                syncedAt = if (parsed.syncedAt > 0L) parsed.syncedAt else System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    parsed.setups
+                }
+            }.onFailure { err ->
+                setSyncError(err.message)
+            }
+        }
+
+    suspend fun syncHiddenKeywords(keywords: List<String>): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = json.encodeToString(
+                    HiddenKeywordsSyncRequest.serializer(),
+                    HiddenKeywordsSyncRequest(hiddenKeywords = keywords)
+                )
+                val req = Request.Builder()
+                    .url("${baseUrl.trimEnd('/')}/api/v1/app/sync")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                executeAuthorizedCall(req) { response ->
+                    val bodyStr = response.body?.string() ?: throw IOException("Empty sync response")
+                    val snapshot = json.decodeFromString(AppAccountSnapshot.serializer(), bodyStr)
+                    updateStoredSnapshot(snapshot)
+                    snapshot.hiddenKeywords
                 }
             }
         }

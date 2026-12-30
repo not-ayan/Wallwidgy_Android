@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,8 +55,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -127,6 +131,10 @@ import com.notayan.wallwidgy.ui.components.WallMotion
 import com.notayan.wallwidgy.ui.components.WallPrimaryPillButton
 import com.notayan.wallwidgy.ui.components.WallRadius
 import com.notayan.wallwidgy.ui.components.WallSecondaryPillButton
+import com.notayan.wallwidgy.ui.components.artworkGlass
+import com.notayan.wallwidgy.ui.components.captureGlass
+import com.notayan.wallwidgy.ui.components.glassControlSheen
+import com.notayan.wallwidgy.ui.components.rememberGlassBackdrop
 import com.notayan.wallwidgy.ui.components.rememberWallLayout
 import com.notayan.wallwidgy.ui.icons.OpenInNew
 import com.notayan.wallwidgy.ui.icons.WallIcons
@@ -151,6 +159,7 @@ fun CommunityScreen(
     val applyingSlotId by viewModel.applyingSetupSlotId.collectAsState()
     val client = viewModel.communityClient
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val gridBackdrop = rememberGlassBackdrop(tokens.frostedGlass)
 
     var activeTab by rememberSaveable { mutableStateOf("gallery") } // gallery | mine
     var selectedOrientation by rememberSaveable { mutableStateOf("All") }
@@ -161,9 +170,18 @@ fun CommunityScreen(
     var mineItems by remember { mutableStateOf<List<CommunitySubmission>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var mediaToken by remember { mutableStateOf<String?>(null) }
+    var mediaToken by remember { mutableStateOf<String?>(client.cachedMediaAccessToken()) }
 
     var showSubmitSheet by remember { mutableStateOf(false) }
+    var communityConfig by remember { mutableStateOf<com.notayan.wallwidgy.community.CommunityConfig?>(null) }
+    var showRulesDialog by remember { mutableStateOf(false) }
+    var dismissedNotice by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        client.getCommunityConfig().onSuccess { cfg ->
+            communityConfig = cfg
+        }
+    }
 
     LaunchedEffect(authState is AuthState.SignedIn) {
         if (authState is AuthState.SignedIn) {
@@ -216,6 +234,7 @@ fun CommunityScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .captureGlass(gridBackdrop, tokens.bg)
                 .statusBarsPadding()
         ) {
             // Top bar
@@ -247,12 +266,63 @@ fun CommunityScreen(
                         maxLines = 1
                     )
                 }
+                if (communityConfig?.rules?.isNotEmpty() == true) {
+                    WallCircleIconButton(
+                        icon = Icons.Outlined.Info,
+                        contentDescription = "Community rules",
+                        onClick = { showRulesDialog = true }
+                    )
+                }
                 if (authState is AuthState.SignedIn) {
                     WallPrimaryPillButton(
                         text = "Submit",
                         icon = WallIcons.Upload,
                         onClick = { showSubmitSheet = true }
                     )
+                }
+            }
+
+            val activeNotice = communityConfig?.notice?.trim().orEmpty()
+            if (activeNotice.isNotEmpty() && dismissedNotice != activeNotice) {
+                Surface(
+                    shape = RoundedCornerShape(WallRadius.control),
+                    color = tokens.card,
+                    border = BorderStroke(1.dp, tokens.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = layout.horizontalPadding)
+                        .padding(bottom = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = activeNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable { dismissedNotice = activeNotice }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss notice",
+                                    tint = tokens.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -301,7 +371,7 @@ fun CommunityScreen(
                     }
                 }
             } else {
-                // Single unified control row: [All|📱|🖥]  ···  Gallery ▾  Newest ▾
+                // Grouped control row: Gallery ▾ and Newest ▾ stay together on the left; orientation pill moves to the right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -309,24 +379,18 @@ fun CommunityScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    CommunityDropdownButton(
+                        selectedValue = activeTab,
+                        options = remember {
+                            listOf(
+                                "gallery" to "Gallery",
+                                "mine" to "My uploads"
+                            )
+                        },
+                        contentDescription = "Switch view",
+                        onSelect = { activeTab = it }
+                    )
                     if (activeTab == "gallery") {
-                        CommunityOrientationPill(
-                            selectedOrientation = selectedOrientation,
-                            onSelect = { selectedOrientation = it },
-                            compactIconsOnly = !layout.isWide
-                        )
-                        Spacer(Modifier.weight(1f))
-                        CommunityDropdownButton(
-                            selectedValue = activeTab,
-                            options = remember {
-                                listOf(
-                                    "gallery" to "Gallery",
-                                    "mine" to "My uploads"
-                                )
-                            },
-                            contentDescription = "Switch view",
-                            onSelect = { activeTab = it }
-                        )
                         CommunityDropdownButton(
                             selectedValue = selectedSort,
                             options = remember {
@@ -339,19 +403,14 @@ fun CommunityScreen(
                             contentDescription = "Sort options",
                             onSelect = { selectedSort = it }
                         )
-                    } else {
-                        CommunityDropdownButton(
-                            selectedValue = activeTab,
-                            options = remember {
-                                listOf(
-                                    "gallery" to "Gallery",
-                                    "mine" to "My uploads"
-                                )
-                            },
-                            contentDescription = "Switch view",
-                            onSelect = { activeTab = it }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (activeTab == "gallery") {
+                        CommunityOrientationPill(
+                            selectedOrientation = selectedOrientation,
+                            onSelect = { selectedOrientation = it },
+                            compactIconsOnly = !layout.isWide
                         )
-                        Spacer(Modifier.weight(1f))
                     }
                 }
 
@@ -505,6 +564,82 @@ fun CommunityScreen(
                 }
             }
         }
+
+        if (showRulesDialog && communityConfig != null) {
+            BackHandler(enabled = true) { showRulesDialog = false }
+            val dialogShape = RoundedCornerShape(WallRadius.card)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (tokens.frostedGlass) 0.28f else 0.48f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showRulesDialog = false }
+                    )
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = dialogShape,
+                    color = if (gridBackdrop != null) Color.Transparent else tokens.card,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (tokens.frostedGlass) tokens.borderStrong else tokens.border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .artworkGlass(
+                            backdrop = gridBackdrop,
+                            shape = dialogShape,
+                            broadSurface = true,
+                            opacity = if (tokens.isDark) 0.72f else 0.80f,
+                            castShadow = true
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "Community rules",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.textPrimary
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            communityConfig!!.rules.forEachIndexed { idx, rule ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "${idx + 1}.",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = tokens.accent
+                                    )
+                                    Text(
+                                        text = rule,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            WallPrimaryPillButton(
+                                text = "Got it",
+                                onClick = { showRulesDialog = false }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showSubmitSheet) {
@@ -567,15 +702,18 @@ private fun CommunityOrientationPill(
         animationSpec = WallMotion.NavSpring,
         label = "comm_orient_slide"
     )
-    val indicatorColor = tokens.accent.copy(alpha = 0.22f)
-    val indicatorBorder = tokens.accent.copy(alpha = 0.42f)
+    val indicatorColor = if (tokens.frostedGlass) tokens.accent else tokens.accent.copy(alpha = 0.22f)
+    val indicatorBorder = if (tokens.frostedGlass) tokens.accent else tokens.accent.copy(alpha = 0.42f)
+    val pillShape = RoundedCornerShape(WallRadius.pill)
 
     Surface(
-        shape = RoundedCornerShape(WallRadius.pill),
-        color = tokens.card,
+        shape = pillShape,
+        color = if (tokens.frostedGlass) tokens.card.copy(alpha = 0.55f) else tokens.card,
         border = BorderStroke(1.dp, tokens.borderStrong),
         shadowElevation = 0.dp,
-        modifier = modifier.height(38.dp)
+        modifier = modifier
+            .height(38.dp)
+            .then(if (tokens.frostedGlass) Modifier.glassControlSheen(pillShape) else Modifier)
     ) {
         Layout(
             modifier = Modifier.padding(4.dp),
@@ -663,7 +801,11 @@ private fun CommunityOrientationSegment(
 ) {
     val tokens = WallTheme.tokens
     val fgColor by animateColorAsState(
-        targetValue = if (selected) tokens.accent else tokens.textSecondary,
+        targetValue = when {
+            !selected -> tokens.textSecondary
+            tokens.frostedGlass -> tokens.onAccent
+            else -> tokens.accent
+        },
         animationSpec = WallMotion.ColorSpring,
         label = "comm_orient_fg"
     )
@@ -725,16 +867,20 @@ private fun CommunityDropdownButton(
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = options.firstOrNull { it.first == selectedValue }?.second ?: options.firstOrNull()?.second.orEmpty()
 
+    val pillShape = RoundedCornerShape(WallRadius.pill)
     Box {
         Surface(
             onClick = feedbackClick { expanded = true },
-            shape = RoundedCornerShape(WallRadius.pill),
-            color = tokens.control,
+            shape = pillShape,
+            color = if (tokens.frostedGlass) tokens.control.copy(alpha = 0.55f) else tokens.control,
             border = BorderStroke(1.dp, if (expanded) tokens.borderStrong else tokens.border),
             modifier = Modifier.height(38.dp)
         ) {
             Row(
-                modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .then(if (tokens.frostedGlass) Modifier.glassControlSheen(pillShape) else Modifier)
+                    .padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -800,7 +946,11 @@ private fun CommunityFilterChip(
 ) {
     val tokens = WallTheme.tokens
     val bgColor by animateColorAsState(
-        targetValue = if (selected) tokens.accent else tokens.card,
+        targetValue = when {
+            selected -> tokens.accent
+            tokens.frostedGlass -> tokens.control.copy(alpha = 0.55f)
+            else -> tokens.card
+        },
         animationSpec = WallMotion.ColorSpring,
         label = "comm_chip_bg"
     )
@@ -870,12 +1020,15 @@ private fun CommunityGridCard(
     val haptic = LocalHapticFeedback.current
     val isDesktop = item.orientation.equals("Desktop", ignoreCase = true)
     val resolvedThumb = remember(item.thumbUrl, baseUrl) { resolveMediaUrl(item.thumbUrl, baseUrl) }
-    val request = remember(resolvedThumb, mediaToken, isDesktop, context) {
+    val needsAuth = remember(resolvedThumb) { needsAuthHeaderForUrl(resolvedThumb) }
+    val request = remember(resolvedThumb, mediaToken, needsAuth, isDesktop, context) {
+        val data: Any? = if (needsAuth && mediaToken.isNullOrBlank()) null else resolvedThumb
         ImageRequest.Builder(context)
-            .data(resolvedThumb)
+            .data(data)
+            .memoryCacheKey(resolvedThumb)
             .size(if (isDesktop) 540 else 340, if (isDesktop) 340 else 600)
             .apply {
-                if (needsAuthHeaderForUrl(resolvedThumb) && !mediaToken.isNullOrBlank()) {
+                if (needsAuth && !mediaToken.isNullOrBlank()) {
                     addHeader("Authorization", "Bearer $mediaToken")
                 }
             }

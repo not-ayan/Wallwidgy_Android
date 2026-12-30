@@ -17,13 +17,14 @@ import com.notayan.wallwidgy.auth.AppAuthManager
 import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.auth.KeystoreAuthTokenStore
 import com.notayan.wallwidgy.data.Wallpaper
+import com.notayan.wallwidgy.data.cacheUrl
+import com.notayan.wallwidgy.data.mainUrl
 import com.notayan.wallwidgy.network.DohMode
 import com.notayan.wallwidgy.network.DohStatus
 import com.notayan.wallwidgy.network.NetworkModule
 import com.notayan.wallwidgy.network.WallpaperApi
 import com.notayan.wallwidgy.network.normalizeIndexBaseUrl
 import com.notayan.wallwidgy.repository.FavoritesRepository
-import com.notayan.wallwidgy.search.SearchEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
@@ -34,7 +35,6 @@ import java.io.File
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 import com.notayan.wallwidgy.worker.AutoWallpaperWorker
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 @Immutable
@@ -129,13 +129,6 @@ sealed class UpdateState {
     data class Error(val message: String) : UpdateState()
 }
 
-sealed class ModelState {
-    object NotDownloaded : ModelState()
-    data class Downloading(val progress: Int) : ModelState()
-    object Ready : ModelState()
-    data class Error(val message: String) : ModelState()
-}
-
 data class TagFilterOrigin(
     val fileName: String,
     val fromFavorites: Boolean
@@ -157,6 +150,42 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun invalidateSystemWallpaperPreviews() {
         _systemWallpaperPreviews.value = null
+    }
+
+    private val _matchSourcePhoto = MutableStateFlow<Pair<String, Long>?>(null)
+    val matchSourcePhoto: StateFlow<Pair<String, Long>?> = _matchSourcePhoto.asStateFlow()
+
+    private val keyStore by lazy {
+        com.notayan.wallwidgy.auth.KeystoreAuthTokenStore(favoritesRepository.context)
+    }
+
+    private val _geminiApiKey = MutableStateFlow(keyStore.loadGeminiApiKey())
+    val geminiApiKey: StateFlow<String> = _geminiApiKey.asStateFlow()
+
+    val geminiModel: StateFlow<String> = favoritesRepository.geminiModel
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "gemini-3.5-flash")
+
+    fun setGeminiApiKey(key: String) {
+        val cleaned = key.trim()
+        keyStore.saveGeminiApiKey(cleaned)
+        _geminiApiKey.value = cleaned
+    }
+
+    fun setGeminiModel(model: String) {
+        viewModelScope.launch {
+            favoritesRepository.setGeminiModel(model)
+        }
+    }
+
+    fun setMatchSourcePhoto(filePath: String) {
+        _matchSourcePhoto.value = filePath to System.nanoTime()
+    }
+
+    suspend fun getCachedScreenMatch(isLock: Boolean, wallpaperId: Int): String? =
+        favoritesRepository.getCachedScreenMatch(isLock, wallpaperId)
+
+    suspend fun saveCachedScreenMatch(isLock: Boolean, wallpaperId: Int, fileName: String) {
+        favoritesRepository.saveCachedScreenMatch(isLock, wallpaperId, fileName)
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -186,10 +215,11 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val enabledCustomIndices = favoritesRepository.enabledCustomIndices
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    val glassTint = favoritesRepository.glassTint
-
     val frostedGlassEnabled = favoritesRepository.frostedGlassEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val useSystemFont = favoritesRepository.useSystemFont
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val monetEnabled = favoritesRepository.monetEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -251,8 +281,30 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     val rotationLockFolderUri = favoritesRepository.rotationLockFolderUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
-    val semanticSearchEnabled = favoritesRepository.semanticSearchEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val excludedKeywordsRaw: StateFlow<String> = favoritesRepository.excludedKeywordsRaw
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val excludedKeywords: StateFlow<List<String>> = favoritesRepository.excludedKeywordsRaw
+        .map { raw ->
+            raw.split(',', '\n')
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setExcludedKeywordsRaw(raw: String) {
+        viewModelScope.launch {
+            val cleanedList = raw.split(',', '\n')
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            favoritesRepository.setExcludedKeywordsRaw(cleanedList.joinToString(", "))
+            if (_authState.value is AuthState.SignedIn) {
+                authManager.syncHiddenKeywords(cleanedList)
+            }
+        }
+    }
 
     val heroHeaderEnabled = favoritesRepository.heroHeaderEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -276,15 +328,25 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     private val _isTestingDoh = MutableStateFlow(false)
     val isTestingDoh: StateFlow<Boolean> = _isTestingDoh.asStateFlow()
 
-    private val _semanticModelState = MutableStateFlow<ModelState>(ModelState.NotDownloaded)
-    val semanticModelState: StateFlow<ModelState> = _semanticModelState.asStateFlow()
-
-    private var searchEngine: SearchEngine? = null
-    private val wallpaperEmbeddings = ConcurrentHashMap<String, FloatArray>()
-    private val isEmbeddingGenerationInProgress = MutableStateFlow(false)
-
     private val _allWallpapers = MutableStateFlow<List<Wallpaper>>(emptyList())
     val allWallpapers: StateFlow<List<Wallpaper>> = _allWallpapers.asStateFlow()
+
+    // Precomputed set of excluded wallpaper filenames from Hidden keywords.
+    // Keeps Home feed and Search modal filtering O(1) per item.
+    val excludedFileNames: StateFlow<Set<String>> = combine(
+        _allWallpapers,
+        excludedKeywords
+    ) { all, excluded ->
+        if (all.isEmpty() || excluded.isEmpty()) return@combine emptySet<String>()
+        val hidden = HashSet<String>()
+        for (wp in all) {
+            if (excluded.any { com.notayan.wallwidgy.ui.components.wallpaperMatchesTerm(wp, it) }) {
+                hidden.add(wp.fileName)
+            }
+        }
+        hidden
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val wallpaperCount = _allWallpapers
         .map { it.size }
@@ -308,13 +370,19 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         _searchQuery.debounce { query -> if (query.isEmpty()) 0L else 120L },
         _selectedCategories,
         _selectedOrientation,
-        combine(favoritesRepository.semanticSearchEnabled, sortStateFlow) { useSemantic, sortState ->
-            useSemantic to sortState
+        combine(
+            sortStateFlow,
+            excludedFileNames
+        ) { sortState, hiddenNames ->
+            sortState to hiddenNames
         }
     ) { all, query, categories, orientation, flags ->
-        val useSemantic = flags.first
-        val (randomEnabled, randomSeed) = flags.second
+        val (randomEnabled, randomSeed) = flags.first
+        val hiddenNames = flags.second
         val filtered = all.filter { wallpaper ->
+            if (hiddenNames.isNotEmpty() && wallpaper.fileName in hiddenNames) {
+                return@filter false
+            }
             val matchesCategory = if (categories.isEmpty()) true else {
                 val cleanWallpaperCategory = wallpaper.category.removePrefix("#").trim().lowercase()
                 categories.any { selected ->
@@ -330,29 +398,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         val queried = if (query.isEmpty()) {
             filtered
         } else {
-            val engine = if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) searchEngine else null
-            if (com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH && useSemantic && engine != null) {
-                val queryEmbedding = engine.embed(query)
-                if (queryEmbedding != null) {
-                    filtered.map { wallpaper ->
-                        val embedding = wallpaperEmbeddings[wallpaper.fileName]
-                        val keywordScore = getKeywordMatchScore(wallpaper, query)
-                        val semanticScore = if (embedding != null) {
-                            SearchEngine.cosineSimilarity(queryEmbedding, embedding)
-                        } else {
-                            if (keywordScore > 0.0) 0.3 else 0.0
-                        }
-                        wallpaper to (semanticScore + keywordScore)
-                    }
-                    .filter { it.second >= 0.20 }
-                    .sortedByDescending { it.second }
-                    .map { it.first }
-                } else {
-                    keywordFilterWallpapers(filtered, query)
-                }
-            } else {
-                keywordFilterWallpapers(filtered, query)
-            }
+            keywordFilterWallpapers(filtered, query)
         }
 
         val finalWallpapers = if (randomEnabled && queried.size > 1) {
@@ -434,10 +480,23 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     private val _applyingSetupSlotId = MutableStateFlow<String?>(null)
     val applyingSetupSlotId: StateFlow<String?> = _applyingSetupSlotId.asStateFlow()
 
+    private val _isSavingSetups = MutableStateFlow(false)
+    val isSavingSetups: StateFlow<Boolean> = _isSavingSetups.asStateFlow()
+
+    data class SetupMatchStatus(
+        val isMatching: Boolean = false,
+        val checked: Int = 0,
+        val total: Int = 0,
+        val summary: String? = null
+    )
+
+    private val _setupMatchStatus = MutableStateFlow(SetupMatchStatus())
+    val setupMatchStatus: StateFlow<SetupMatchStatus> = _setupMatchStatus.asStateFlow()
+    private var setupMatchJob: kotlinx.coroutines.Job? = null
+
     init {
         observeAuthSession()
         observeIndicesAndFetch()
-        initSearchEngineFromPreferences()
         ensureAutoWallpaperScheduledIfEnabled()
     }
 
@@ -631,6 +690,9 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
                 }
                 val reconciled = reconcileCloudFavoritesToLocal(syncedFavs, _allWallpapers.value)
                 favoritesRepository.replaceFavorites(reconciled)
+                if (snapshot.hiddenKeywords.isNotEmpty()) {
+                    favoritesRepository.setExcludedKeywordsRaw(snapshot.hiddenKeywords.joinToString(", "))
+                }
                 val label = snapshot.user.username?.let { "@$it" } ?: snapshot.user.displayName
                 _authNotice.value = "Signed in as $label"
                 onSignedIn?.invoke()
@@ -652,6 +714,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
             res.onSuccess { snapshot ->
                 val reconciled = reconcileCloudFavoritesToLocal(snapshot.favorites, _allWallpapers.value)
                 favoritesRepository.replaceFavorites(reconciled)
+                favoritesRepository.setExcludedKeywordsRaw(snapshot.hiddenKeywords.joinToString(", "))
                 if (!silent) {
                     _authNotice.value = "Synced with WallWidgy cloud"
                 }
@@ -672,6 +735,167 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
 
     fun clearAuthNotice() {
         _authNotice.value = null
+    }
+
+    fun toSetupWallpaper(wallpaper: Wallpaper): com.notayan.wallwidgy.auth.AppSetupWallpaper {
+        val label = wallpaper.data?.title?.takeIf { it.isNotBlank() } ?: wallpaper.fileName
+        return com.notayan.wallwidgy.auth.AppSetupWallpaper(
+            id = wallpaper.fileName,
+            name = label,
+            previewUrl = wallpaper.cacheUrl,
+            downloadUrl = wallpaper.mainUrl
+        )
+    }
+
+    fun cancelSetupMatching() {
+        setupMatchJob?.cancel()
+        setupMatchJob = null
+        _setupMatchStatus.value = SetupMatchStatus()
+    }
+
+    fun matchDeviceWallpapersForSetup(
+        context: Context,
+        onMatched: (home: com.notayan.wallwidgy.auth.AppSetupWallpaper?, lock: com.notayan.wallwidgy.auth.AppSetupWallpaper?) -> Unit
+    ) {
+        setupMatchJob?.cancel()
+        val catalog = _allWallpapers.value
+        val favs = favorites.value
+        val appContext = context.applicationContext
+        _setupMatchStatus.value = SetupMatchStatus(isMatching = true, checked = 0, total = catalog.size)
+
+        setupMatchJob = viewModelScope.launch {
+            val result = runCatching {
+                com.notayan.wallwidgy.wallpaper.WallpaperMatcher.matchDeviceWallpapers(
+                    context = appContext,
+                    catalog = catalog,
+                    favoriteKeys = favs,
+                    onProgress = { checked, total ->
+                        _setupMatchStatus.value = SetupMatchStatus(
+                            isMatching = true,
+                            checked = checked,
+                            total = total
+                        )
+                    }
+                )
+            }
+
+            result.onSuccess { match ->
+                if (!match.homeReadable && !match.lockReadable) {
+                    _setupMatchStatus.value = SetupMatchStatus(
+                        summary = "Can't read device wallpapers â€” check storage permission"
+                    )
+                    onMatched(null, null)
+                    return@onSuccess
+                }
+
+                val homeWp = match.homeMatch?.let { toSetupWallpaper(it.wallpaper) }
+                val lockWp = match.lockMatch?.let { toSetupWallpaper(it.wallpaper) }
+
+                val parts = buildList {
+                    match.homeMatch?.let { add("Home ${(it.similarity * 100).toInt()}%") }
+                    match.lockMatch?.let { add("Lock ${(it.similarity * 100).toInt()}%") }
+                }
+                val summary = if (parts.isEmpty()) {
+                    "No close match found in Wallwidgy"
+                } else {
+                    "Matched ${parts.joinToString(" Â· ")}"
+                }
+
+                _setupMatchStatus.value = SetupMatchStatus(summary = summary)
+                onMatched(homeWp, lockWp)
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) return@onFailure
+                _setupMatchStatus.value = SetupMatchStatus(
+                    summary = err.message ?: "Matching failed"
+                )
+                onMatched(null, null)
+            }
+        }
+    }
+
+    fun resolveSetupWallpaperForKey(key: String?): com.notayan.wallwidgy.auth.AppSetupWallpaper? {
+        val raw = key?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val matched = findWallpaperForSetupSlot(
+            id = raw,
+            name = raw,
+            previewUrl = raw
+        )
+        if (matched != null) return toSetupWallpaper(matched)
+        if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+            val name = raw.substringAfterLast('/').substringBefore('?').ifBlank { "Current wallpaper" }
+            return com.notayan.wallwidgy.auth.AppSetupWallpaper(
+                id = name,
+                name = name,
+                previewUrl = raw,
+                downloadUrl = raw
+            )
+        }
+        return null
+    }
+
+    fun saveUserSetup(
+        setup: com.notayan.wallwidgy.auth.AppUserSetup,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val signedIn = authState.value as? AuthState.SignedIn ?: run {
+            _authNotice.value = "Sign in to manage setups"
+            onComplete(false)
+            return
+        }
+        if (_isSavingSetups.value) return
+
+        val existing = signedIn.snapshot.setups
+        val exists = existing.any { it.id == setup.id }
+        if (!exists && existing.size >= com.notayan.wallwidgy.auth.AuthConstants.MAX_SETUPS) {
+            _authNotice.value = "Maximum of ${com.notayan.wallwidgy.auth.AuthConstants.MAX_SETUPS} setups reached"
+            onComplete(false)
+            return
+        }
+
+        val updatedList = if (exists) {
+            existing.map { if (it.id == setup.id) setup else it }
+        } else {
+            existing + setup
+        }
+
+        viewModelScope.launch {
+            _isSavingSetups.value = true
+            val res = authManager.updateSetups(updatedList)
+            _isSavingSetups.value = false
+            res.onSuccess {
+                _authNotice.value = if (exists) "Setup updated" else "Setup saved"
+                onComplete(true)
+            }.onFailure { err ->
+                _authNotice.value = err.message ?: "Failed to save setup"
+                onComplete(false)
+            }
+        }
+    }
+
+    fun deleteUserSetup(
+        setupId: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val signedIn = authState.value as? AuthState.SignedIn ?: run {
+            onComplete(false)
+            return
+        }
+        if (_isSavingSetups.value) return
+
+        val updatedList = signedIn.snapshot.setups.filterNot { it.id == setupId }
+        viewModelScope.launch {
+            _isSavingSetups.value = true
+            val res = authManager.updateSetups(updatedList)
+            _isSavingSetups.value = false
+            res.onSuccess {
+                _authNotice.value = "Setup deleted"
+                onComplete(true)
+            }.onFailure { err ->
+                _authNotice.value = err.message ?: "Failed to delete setup"
+                onComplete(false)
+            }
+        }
     }
 
     fun findWallpaperForSetupSlot(
@@ -910,11 +1134,7 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
     }
 
     private fun keywordFilterWallpapers(wallpapers: List<Wallpaper>, query: String): List<Wallpaper> {
-        return wallpapers.filter { wallpaper ->
-            wallpaper.category.contains(query, ignoreCase = true) ||
-                wallpaper.data?.tags?.any { it.contains(query, ignoreCase = true) } == true ||
-                wallpaper.data?.title?.contains(query, ignoreCase = true) == true
-        }
+        return com.notayan.wallwidgy.search.SmartSearchRanker.rank(wallpapers, query)
     }
 
     fun getSimilarWallpapers(wallpaper: Wallpaper): List<Wallpaper> {
@@ -1010,12 +1230,12 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         return scrollPositions[key]
     }
 
-    fun setGlassTint(tint: String) {
-        viewModelScope.launch { favoritesRepository.setGlassTint(tint) }
-    }
-
     fun setFrostedGlassEnabled(enabled: Boolean) {
         viewModelScope.launch { favoritesRepository.setFrostedGlassEnabled(enabled) }
+    }
+
+    fun setUseSystemFont(enabled: Boolean) {
+        viewModelScope.launch { favoritesRepository.setUseSystemFont(enabled) }
     }
 
     suspend fun saveThemeSettings(monetEnabled: Boolean, accentColor: Int) {
@@ -1430,213 +1650,4 @@ class WallpaperViewModel(private val favoritesRepository: FavoritesRepository) :
         _updateState.value = UpdateState.Idle
     }
 
-    private fun initSearchEngineFromPreferences() {
-        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
-        viewModelScope.launch {
-            favoritesRepository.semanticSearchEnabled.collectLatest { enabled ->
-                if (enabled) {
-                    initSearchEngineAndGenerateEmbeddings(favoritesRepository.context)
-                } else {
-                    searchEngine?.close()
-                    searchEngine = null
-                    _semanticModelState.value = ModelState.NotDownloaded
-                    wallpaperEmbeddings.clear()
-                }
-            }
-        }
-        
-        viewModelScope.launch {
-            _allWallpapers.collectLatest { wallpapers ->
-                val engine = searchEngine
-                if (engine != null && wallpapers.isNotEmpty()) {
-                    generateEmbeddingsForAllWallpapers(engine)
-                }
-            }
-        }
-    }
-
-    private fun initSearchEngineAndGenerateEmbeddings(context: Context) {
-        val modelFile = File(context.filesDir, "universal_sentence_encoder.tflite")
-        if (modelFile.exists()) {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                val engine = synchronized(this@WallpaperViewModel) {
-                    if (searchEngine == null) {
-                        searchEngine = SearchEngine.create(context, modelFile)
-                    }
-                    searchEngine
-                }
-                if (engine != null) {
-                    _semanticModelState.value = ModelState.Ready
-                    generateEmbeddingsForAllWallpapers(engine)
-                } else {
-                    _semanticModelState.value = ModelState.Error("Failed to initialize search engine.")
-                }
-            }
-        } else {
-            _semanticModelState.value = ModelState.NotDownloaded
-        }
-    }
-
-    private suspend fun generateEmbeddingsForAllWallpapers(engine: SearchEngine) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        if (isEmbeddingGenerationInProgress.value) return@withContext
-        isEmbeddingGenerationInProgress.value = true
-        try {
-            val wallpapers = _allWallpapers.value
-            var processed = 0
-            for (wallpaper in wallpapers) {
-                if (!wallpaperEmbeddings.containsKey(wallpaper.fileName)) {
-                    val text = getSearchTextForWallpaper(wallpaper)
-                    val embedding = engine.embed(text)
-                    if (embedding != null) {
-                        wallpaperEmbeddings[wallpaper.fileName] = embedding
-                    }
-                    if (++processed % 16 == 0) {
-                        kotlinx.coroutines.yield()
-                    }
-                }
-            }
-        } finally {
-            isEmbeddingGenerationInProgress.value = false
-        }
-    }
-
-    private fun getSearchTextForWallpaper(wallpaper: Wallpaper): String {
-        val sb = StringBuilder()
-        wallpaper.data?.title?.let { sb.append(it).append(" ") }
-        sb.append(wallpaper.category.removePrefix("#")).append(" ")
-        wallpaper.data?.series?.let { sb.append(it).append(" ") }
-        wallpaper.data?.artStyle?.let { sb.append(it).append(" ") }
-        wallpaper.data?.mood?.let { sb.append(it).append(" ") }
-        wallpaper.data?.characterNames?.forEach { sb.append(it).append(" ") }
-        wallpaper.data?.primaryColors?.forEach { sb.append(it).append(" ") }
-        wallpaper.data?.tags?.forEach { sb.append(it).append(" ") }
-        wallpaper.data?.sceneDescription?.let { sb.append(it).append(" ") }
-        return sb.toString().trim()
-    }
-
-    private fun getKeywordMatchScore(wallpaper: Wallpaper, query: String): Double {
-        val cleanQuery = query.lowercase().trim()
-        if (cleanQuery.isEmpty()) return 0.0
-        
-        val title = wallpaper.data?.title?.lowercase() ?: ""
-        val category = wallpaper.category.lowercase()
-        val tags = wallpaper.data?.tags?.map { it.lowercase() } ?: emptyList()
-        
-        // Exact full match boost
-        if (title.contains(cleanQuery) || category.contains(cleanQuery) || tags.any { it.contains(cleanQuery) }) {
-            return 0.5
-        }
-        
-        // Individual word match boosts
-        val words = cleanQuery.split("\\s+".toRegex()).filter { it.length > 2 }
-        if (words.isEmpty()) return 0.0
-        var matchCount = 0
-        for (word in words) {
-            if (title.contains(word) || category.contains(word) || tags.any { it.contains(word) }) {
-                matchCount++
-            }
-        }
-        return (matchCount.toDouble() / words.size) * 0.3
-    }
-
-    fun downloadSemanticModel(context: Context) {
-        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
-        val appContext = context.applicationContext
-        viewModelScope.launch(Dispatchers.IO) {
-            _semanticModelState.value = ModelState.Downloading(0)
-            try {
-                val urlString = SearchEngine.MODEL_DOWNLOAD_URL
-                if (urlString.isBlank()) {
-                    _semanticModelState.value = ModelState.NotDownloaded
-                    return@launch
-                }
-                val request = okhttp3.Request.Builder().url(urlString).build()
-                val client = NetworkModule.okHttpClient.newBuilder()
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw java.io.IOException("Failed to download model: $response")
-                    val body = response.body ?: throw java.io.IOException("Response body is null")
-
-                    val localFile = File(appContext.filesDir, "universal_sentence_encoder.tflite")
-                    val tempFile = File(appContext.filesDir, "universal_sentence_encoder.tflite.tmp")
-                    if (tempFile.exists()) tempFile.delete()
-
-                    val totalBytes = body.contentLength()
-                    var bytesDownloaded = 0L
-
-                    body.byteStream().use { input ->
-                        tempFile.outputStream().use { output ->
-                            val buffer = ByteArray(16384)
-                            var bytesRead = input.read(buffer)
-                            var lastProgress = -2
-                            while (bytesRead != -1) {
-                                output.write(buffer, 0, bytesRead)
-                                bytesDownloaded += bytesRead
-                                val progress = if (totalBytes > 0) (bytesDownloaded * 100 / totalBytes).toInt() else -1
-                                if (progress != lastProgress) {
-                                    lastProgress = progress
-                                    _semanticModelState.value = ModelState.Downloading(progress)
-                                }
-                                bytesRead = input.read(buffer)
-                            }
-                        }
-                    }
-
-                    if (localFile.exists()) localFile.delete()
-                    if (!tempFile.renameTo(localFile)) {
-                        throw java.io.IOException("Failed to rename temp file to destination")
-                    }
-
-                    initSearchEngineAndGenerateEmbeddings(appContext)
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                _semanticModelState.value = ModelState.Error(e.message ?: "Download failed")
-            }
-        }
-    }
-
-    fun deleteSemanticModel(context: Context) {
-        val appContext = context.applicationContext
-        viewModelScope.launch {
-            favoritesRepository.setSemanticSearchEnabled(false)
-            searchEngine?.close()
-            searchEngine = null
-            _semanticModelState.value = ModelState.NotDownloaded
-            wallpaperEmbeddings.clear()
-
-            withContext(Dispatchers.IO) {
-                val localFile = File(appContext.filesDir, "universal_sentence_encoder.tflite")
-                if (localFile.exists()) {
-                    localFile.delete()
-                }
-            }
-        }
-    }
-
-    fun setSemanticSearchEnabled(context: Context, enabled: Boolean) {
-        if (!com.notayan.wallwidgy.BuildConfig.ENABLE_SEMANTIC_SEARCH) return
-        val appContext = context.applicationContext
-        viewModelScope.launch {
-            favoritesRepository.setSemanticSearchEnabled(enabled)
-            if (enabled) {
-                val hasModel = withContext(Dispatchers.IO) {
-                    File(appContext.filesDir, "universal_sentence_encoder.tflite").exists()
-                }
-                if (hasModel) {
-                    initSearchEngineAndGenerateEmbeddings(appContext)
-                } else {
-                    downloadSemanticModel(appContext)
-                }
-            } else {
-                searchEngine?.close()
-                searchEngine = null
-                _semanticModelState.value = ModelState.NotDownloaded
-                wallpaperEmbeddings.clear()
-            }
-        }
-    }
 }

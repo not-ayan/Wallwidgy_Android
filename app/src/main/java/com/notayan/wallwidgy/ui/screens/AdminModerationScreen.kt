@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -86,7 +88,8 @@ private data class AdminDraft(
 @Composable
 fun AdminModerationScreen(
     viewModel: WallpaperViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenDetail: () -> Unit = {}
 ) {
     val tokens = WallTheme.tokens
     val context = LocalContext.current
@@ -293,6 +296,23 @@ fun AdminModerationScreen(
                                     mediaToken = mediaToken,
                                     isBusy = busyId == item.id,
                                     onDraftChange = { drafts[item.id] = it },
+                                    onPreview = {
+                                        val previewList = items.map { entry ->
+                                            val entryDraft = drafts[entry.id]
+                                            if (entryDraft != null) {
+                                                entry.copy(
+                                                    title = entryDraft.title.trim().takeIf { it.isNotEmpty() } ?: entry.title,
+                                                    category = entryDraft.category,
+                                                    series = entryDraft.series.trim().takeIf { it.isNotEmpty() },
+                                                    tags = splitCommaList(entryDraft.tagsText, 12)
+                                                )
+                                            } else {
+                                                entry
+                                            }
+                                        }
+                                        viewModel.openCommunityDetail(previewList, item.id)
+                                        onOpenDetail()
+                                    },
                                     onAction = { action ->
                                         scope.launch {
                                             busyId = item.id
@@ -350,6 +370,7 @@ private fun AdminModerationCard(
     mediaToken: String?,
     isBusy: Boolean,
     onDraftChange: (AdminDraft) -> Unit,
+    onPreview: () -> Unit,
     onAction: (String) -> Unit
 ) {
     val tokens = WallTheme.tokens
@@ -375,16 +396,23 @@ private fun AdminModerationCard(
                     .fillMaxWidth()
                     .height(220.dp)
                     .clip(RoundedCornerShape(WallRadius.control))
-                    .background(tokens.bg),
+                    .background(tokens.bg)
+                    .clickable(onClick = onPreview),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = request,
-                    contentDescription = item.title,
+                    contentDescription = draft.title.ifBlank { item.title },
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }
+
+            WallSecondaryPillButton(
+                text = "Preview as displayed",
+                onClick = onPreview,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Text(
                 text = "${item.author.name} · ${item.orientation} · ${item.width}×${item.height} · ${formatFileSize(item.fileSize)}",

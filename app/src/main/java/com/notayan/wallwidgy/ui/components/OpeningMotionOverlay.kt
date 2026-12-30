@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notayan.wallwidgy.ui.theme.AppIconManager
 import com.notayan.wallwidgy.ui.theme.AppIconOption
-import com.notayan.wallwidgy.ui.theme.Aspekta
+import com.notayan.wallwidgy.ui.theme.LocalWallFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -627,7 +627,7 @@ private fun NeoCardOpeningOverlay(
         Box(modifier = Modifier.fillMaxSize()) {
             Text(
                 text = "#wallwidgy",
-                fontFamily = Aspekta,
+                fontFamily = LocalWallFontFamily.current,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraLight,
                 letterSpacing = 2.5.sp,

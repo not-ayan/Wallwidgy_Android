@@ -16,6 +16,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import kotlin.math.max
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -158,42 +160,37 @@ private fun customSchemeFromSeed(seedColor: Int, darkTheme: Boolean): ColorSchem
     }
 }
 
-enum class GlassTint(
-    val label: String,
-    private val lightSeed: Color,
-    private val darkSeed: Color
-) {
-    Neutral("Neutral", Color(0xFF697485), Color(0xFF9CAABD)),
-    IceBlue("Ice blue", Color(0xFF4476AB), Color(0xFF83B6E8)),
-    Lavender("Lavender", Color(0xFF7961AA), Color(0xFFB6A0E2));
+val LocalWallFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
-    internal fun applyTo(tokens: WallTokens): WallTokens {
-        val dark = tokens.isDark
-        val seed = if (dark) darkSeed else lightSeed
-        val ink = if (dark) Color(0xFFF3F5F8) else Color(0xFF20242B)
-        val card = if (dark) Color(0xFF191B20) else Color(0xFFF7F8FA)
-        val control = if (dark) Color(0xFF282B31) else Color(0xFFF0F2F6)
-        val blend = if (this == Neutral) 0f else 0.13f
-        val accent = if (dark) seed else lerp(seed, Color.Black, 0.32f)
-        return tokens.copy(
-            frostedGlass = true,
-            bg = lerp(if (dark) Color(0xFF111217) else Color(0xFFF1F3F7), seed, blend * 0.5f),
-            card = lerp(card, seed, blend),
-            control = lerp(control, seed, blend),
-            textPrimary = ink,
-            textSecondary = if (dark) Color(0xFFD0D3DA) else Color(0xFF474A50),
-            border = ink.copy(alpha = 0.11f),
-            borderStrong = ink.copy(alpha = 0.21f),
-            accent = accent,
-            onAccent = if (dark) Color(0xFF111217) else Color.White,
-            highContrastCta = accent,
-            onHighContrastCta = if (dark) Color(0xFF111217) else Color.White
-        )
-    }
+private fun boostedGlassAccent(color: Color, dark: Boolean): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(color.toArgb(), hsl)
+    val saturation = max(hsl[1], 0.45f).coerceAtMost(0.95f)
+    val lightness = if (dark) hsl[2].coerceIn(0.62f, 0.78f) else hsl[2].coerceIn(0.30f, 0.42f)
+    return Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], saturation, lightness)))
+}
 
-    companion object {
-        fun fromPreference(value: String): GlassTint = entries.firstOrNull { it.name == value } ?: Neutral
-    }
+internal fun WallTokens.asGlass(accentSource: Color): WallTokens {
+    val dark = isDark
+    val seed = boostedGlassAccent(accentSource, dark)
+    val ink = if (dark) Color(0xFFF3F5F8) else Color(0xFF20242B)
+    val baseCard = if (dark) Color(0xFF191B20) else Color(0xFFF7F8FA)
+    val baseControl = if (dark) Color(0xFF282B31) else Color(0xFFF0F2F6)
+    val blend = 0.14f
+    return copy(
+        frostedGlass = true,
+        bg = lerp(if (dark) Color(0xFF111217) else Color(0xFFF1F3F7), seed, blend * 0.5f),
+        card = lerp(baseCard, seed, blend),
+        control = lerp(baseControl, seed, blend),
+        textPrimary = ink,
+        textSecondary = if (dark) Color(0xFFD0D3DA) else Color(0xFF474A50),
+        border = ink.copy(alpha = 0.11f),
+        borderStrong = ink.copy(alpha = 0.21f),
+        accent = seed,
+        onAccent = if (dark) Color(0xFF111217) else Color.White,
+        highContrastCta = seed,
+        onHighContrastCta = if (dark) Color(0xFF111217) else Color.White
+    )
 }
 
 @Composable
@@ -201,7 +198,8 @@ fun WallwidgyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     monetEnabled: Boolean = true,
     customAccentColor: Int? = null,
-    glassTint: GlassTint? = null,
+    glassEnabled: Boolean = false,
+    useSystemFont: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -216,13 +214,15 @@ fun WallwidgyTheme(
         }
     }
 
-    val tokens = remember(rawColorScheme, darkTheme, glassTint) {
+    val tokens = remember(rawColorScheme, darkTheme, glassEnabled) {
         val defaults = (if (darkTheme) DefaultDarkTokens else DefaultLightTokens).copy(
             accent = rawColorScheme.primary,
             onAccent = rawColorScheme.onPrimary
         )
-        glassTint?.applyTo(defaults) ?: defaults
+        if (glassEnabled) defaults.asGlass(rawColorScheme.primary) else defaults
     }
+    val typography = remember(useSystemFont) { wallTypography(useSystemFont) }
+    val fontFamily = if (useSystemFont) FontFamily.Default else Aspekta
     val colorScheme = remember(rawColorScheme, tokens) {
         rawColorScheme.copy(
             primary = tokens.accent,
@@ -274,10 +274,13 @@ fun WallwidgyTheme(
         }
     }
 
-    CompositionLocalProvider(LocalWallTokens provides tokens) {
+    CompositionLocalProvider(
+        LocalWallTokens provides tokens,
+        LocalWallFontFamily provides fontFamily
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = typography,
             content = { ProvideWallFeedback(content) }
         )
     }

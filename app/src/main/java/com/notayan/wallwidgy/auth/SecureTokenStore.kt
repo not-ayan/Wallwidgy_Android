@@ -76,6 +76,23 @@ internal class KeystoreAuthTokenStore(context: Context) : AuthTokenStorage {
         prefs.edit().remove(KEY_PENDING_PKCE).commit()
     }
 
+    fun loadGeminiApiKey(): String {
+        val raw = prefs.getString(KEY_GEMINI_API_KEY, null) ?: return ""
+        return decryptString(raw).orEmpty()
+    }
+
+    fun saveGeminiApiKey(key: String) {
+        val cleaned = key.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_GEMINI_API_KEY).commit()
+        } else {
+            val encrypted = encryptString(cleaned)
+            if (encrypted != null) {
+                prefs.edit().putString(KEY_GEMINI_API_KEY, encrypted).commit()
+            }
+        }
+    }
+
     @Synchronized
     private fun recreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -142,6 +159,7 @@ internal class KeystoreAuthTokenStore(context: Context) : AuthTokenStorage {
         private const val PREFS_NAME = "wallwidgy_auth_keystore"
         private const val KEY_SESSION = "enc_session"
         private const val KEY_PENDING_PKCE = "enc_pending_pkce"
+        private const val KEY_GEMINI_API_KEY = "enc_gemini_api_key"
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }
