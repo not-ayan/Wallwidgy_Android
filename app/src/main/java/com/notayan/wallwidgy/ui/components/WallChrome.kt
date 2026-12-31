@@ -194,9 +194,8 @@ fun WallScreenHeader(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.3).sp
+                        letterSpacing = (-0.25).sp
                     ),
                     color = tokens.textPrimary,
                     maxLines = 1,
@@ -394,7 +393,7 @@ fun WallPrimaryPillButton(
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         modifier = modifier
-            .defaultMinSize(minHeight = 46.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -446,7 +445,7 @@ fun WallSecondaryPillButton(
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         modifier = modifier
-            .defaultMinSize(minHeight = 46.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

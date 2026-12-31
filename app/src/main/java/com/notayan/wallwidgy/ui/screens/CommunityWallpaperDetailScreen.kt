@@ -1456,14 +1456,6 @@ private fun CommunityEditorialDetailsBody(
     val context = LocalContext.current
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (!current.description.isNullOrBlank()) {
-            Text(
-                text = current.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary
-            )
-        }
-
         if (current.status == "rejected" && !current.rejectReason.isNullOrBlank()) {
             Text(
                 text = "Rejected: ${current.rejectReason}",
@@ -1519,7 +1511,7 @@ private fun CommunityEditorialDetailsBody(
                             )
                             Text(
                                 text = labelHex.take(6),
-                                style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.tabular,
                                 color = tokens.textSecondary,
                                 maxLines = 1,
                                 modifier = Modifier

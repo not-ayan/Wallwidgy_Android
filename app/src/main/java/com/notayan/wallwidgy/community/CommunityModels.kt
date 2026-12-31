@@ -198,6 +198,30 @@ data class CommunityReviewResponse(
     val item: CommunitySubmission
 )
 
+@Immutable
+@Serializable
+data class CommunityBan(
+    val userId: String,
+    val authorName: String? = null,
+    val authorHandle: String? = null,
+    val reason: String? = null,
+    val bannedBy: String? = null,
+    val createdAt: Long = 0L
+)
+
+@Serializable
+data class CommunityBansResponse(
+    val items: List<CommunityBan> = emptyList()
+)
+
+@Serializable
+data class CommunityBanRequest(
+    val userId: String,
+    val authorName: String? = null,
+    val authorHandle: String? = null,
+    val reason: String? = null
+)
+
 fun cleanTitleFromFilename(rawName: String?): String {
     if (rawName.isNullOrBlank()) return ""
     val withoutExt = rawName.replace(Regex("\\.[^/.]+$"), "")

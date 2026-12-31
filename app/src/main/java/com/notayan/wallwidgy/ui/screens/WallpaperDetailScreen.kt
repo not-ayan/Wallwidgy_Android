@@ -1956,35 +1956,26 @@ private fun WallpaperEditorialDetailsContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pair.forEach { (label, value) ->
-                    Surface(
-                        shape = RoundedCornerShape(WallRadius.control),
-                        color = tokens.control.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, tokens.border),
-                        modifier = Modifier.weight(1f)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = label.uppercase(Locale.getDefault()),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.7.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = tokens.textSecondary
-                            )
-                            Text(
-                                text = value,
-                                style = MaterialTheme.typography.bodyMedium.tabular.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium.tabular.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 if (pair.size == 1) {
@@ -2029,7 +2020,6 @@ private fun WallpaperEditorialDetailsContent(
                         Text(
                             text = displayHex.take(6),
                             style = MaterialTheme.typography.labelSmall.tabular.copy(
-                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = tokens.textSecondary,

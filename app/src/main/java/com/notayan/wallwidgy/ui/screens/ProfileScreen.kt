@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -1214,6 +1215,7 @@ private fun SetupEditorSheet(
             containerColor = tokens.card,
             contentColor = tokens.textPrimary,
             scrimColor = Color.Black.copy(alpha = 0.42f),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             dragHandle = {
                 Box(
                     Modifier
@@ -1241,6 +1243,8 @@ private fun SetupEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
                         .heightIn(min = 380.dp, max = 560.dp)
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp),
@@ -1376,8 +1380,9 @@ private fun SetupEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
                         .imePadding()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1422,60 +1427,62 @@ private fun SetupEditorSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    WallHairlineCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (matchStatus.isMatching) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        color = tokens.accent,
-                                        strokeWidth = 2.dp
-                                    )
-                                }
-                                Text(
-                                    text = when {
-                                        matchStatus.isMatching -> "Matching ${matchStatus.checked}/${matchStatus.total}..."
-                                        matchStatus.summary != null -> matchStatus.summary
-                                        else -> "Find closest Wallwidgy match"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.textSecondary,
-                                    maxLines = 2
+                    WallHairlineCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (matchStatus.isMatching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = tokens.accent,
+                                    strokeWidth = 2.dp
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (!matchStatus.isMatching && (detectedHome != null || detectedLock != null)) {
-                                    WallSecondaryPillButton(
-                                        text = "Last used",
-                                        onClick = {
-                                            if (detectedHome != null) homeSlot = detectedHome
-                                            if (detectedLock != null) lockSlot = detectedLock
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                            Text(
+                                text = when {
+                                    matchStatus.isMatching -> "Matching ${matchStatus.checked}/${matchStatus.total}..."
+                                    matchStatus.summary != null -> matchStatus.summary
+                                    else -> "Find closest Wallwidgy match"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.textSecondary,
+                                maxLines = 2
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!matchStatus.isMatching && (detectedHome != null || detectedLock != null)) {
                                 WallSecondaryPillButton(
-                                    text = if (matchStatus.isMatching) "Stop" else "Match device",
+                                    text = "Last used",
                                     onClick = {
-                                        if (matchStatus.isMatching) {
-                                            onCancelMatch()
-                                        } else {
-                                            onMatchDevice { matchedHome, matchedLock ->
-                                                if (matchedHome != null) homeSlot = matchedHome
-                                                if (matchedLock != null) lockSlot = matchedLock
-                                            }
-                                        }
+                                        if (detectedHome != null) homeSlot = detectedHome
+                                        if (detectedLock != null) lockSlot = detectedLock
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            WallSecondaryPillButton(
+                                text = if (matchStatus.isMatching) "Stop" else "Match device",
+                                onClick = {
+                                    if (matchStatus.isMatching) {
+                                        onCancelMatch()
+                                    } else {
+                                        onMatchDevice { matchedHome, matchedLock ->
+                                            if (matchedHome != null) homeSlot = matchedHome
+                                            if (matchedLock != null) lockSlot = matchedLock
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
@@ -1552,7 +1559,7 @@ private fun SetupEditorSlotCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(9f / 16f)
+                .aspectRatio(3f / 4f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(tokens.control)
                 .border(1.dp, tokens.border, RoundedCornerShape(12.dp))

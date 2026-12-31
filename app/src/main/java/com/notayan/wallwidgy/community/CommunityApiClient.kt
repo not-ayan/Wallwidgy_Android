@@ -273,6 +273,45 @@ class CommunityApiClient internal constructor(
         }
     }
 
+    suspend fun listBans(): Result<List<CommunityBan>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/v1/app/admin/community/bans")
+                .get()
+                .build()
+            authManager.executeAuthorizedCall(req) { res ->
+                val body = res.body?.string() ?: throw IOException("Empty bans response")
+                json.decodeFromString(CommunityBansResponse.serializer(), body).items
+            }
+        }
+    }
+
+    suspend fun banUser(requestPayload: CommunityBanRequest): Result<CommunityBan> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = json.encodeToString(CommunityBanRequest.serializer(), requestPayload)
+                val req = Request.Builder()
+                    .url("$baseUrl/api/v1/app/admin/community/bans")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                authManager.executeAuthorizedCall(req) { res ->
+                    val body = res.body?.string() ?: throw IOException("Empty ban response")
+                    val root = json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+                    json.decodeFromJsonElement(CommunityBan.serializer(), root["item"]!!)
+                }
+            }
+        }
+
+    suspend fun unbanUser(userId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/v1/app/admin/community/bans?userId=${URLEncoder.encode(userId, "UTF-8")}")
+                .delete()
+                .build()
+            authManager.executeAuthorizedCall(req) { }
+        }
+    }
+
     suspend fun prepareImageUpload(context: Context, uri: Uri): Result<PreparedCommunityUpload> =
         withContext(Dispatchers.IO) {
             runCatching {

@@ -57,6 +57,8 @@ import com.notayan.wallwidgy.auth.AuthState
 import com.notayan.wallwidgy.community.COMMUNITY_CATEGORIES
 import com.notayan.wallwidgy.community.COMMUNITY_REJECT_REASONS
 import com.notayan.wallwidgy.community.CommunityAdminCounts
+import com.notayan.wallwidgy.community.CommunityBan
+import com.notayan.wallwidgy.community.CommunityBanRequest
 import com.notayan.wallwidgy.community.CommunityMetadataPatch
 import com.notayan.wallwidgy.community.CommunityReviewRequest
 import com.notayan.wallwidgy.community.CommunitySubmission
@@ -102,12 +104,27 @@ fun AdminModerationScreen(
     val isAdmin = (authState as? AuthState.SignedIn)?.snapshot?.user?.isAdmin == true
     var statusTab by rememberSaveable { mutableStateOf("pending") }
     var items by remember { mutableStateOf<List<CommunitySubmission>>(emptyList()) }
+    var bans by remember { mutableStateOf<List<CommunityBan>>(emptyList()) }
     var counts by remember { mutableStateOf(CommunityAdminCounts()) }
     var mediaToken by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var busyId by remember { mutableStateOf<String?>(null) }
+    var banTarget by remember { mutableStateOf<CommunitySubmission?>(null) }
+    var banReasonDraft by remember { mutableStateOf("") }
     val drafts = remember { mutableStateMapOf<String, AdminDraft>() }
+
+    fun loadBans() {
+        if (!isAdmin) return
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            client.listBans()
+                .onSuccess { list -> bans = list }
+                .onFailure { err -> errorMessage = err.message ?: "Failed to load banned users" }
+            isLoading = false
+        }
+    }
 
     fun loadQueue() {
         if (!isAdmin) return
@@ -137,7 +154,8 @@ fun AdminModerationScreen(
     }
 
     LaunchedEffect(isAdmin, statusTab) {
-        if (isAdmin) loadQueue()
+        if (!isAdmin) return@LaunchedEffect
+        if (statusTab == "banned") loadBans() else loadQueue()
     }
 
     Box(
@@ -208,7 +226,8 @@ fun AdminModerationScreen(
                     Triple("pending", "Pending", counts.pending),
                     Triple("reported", "Reported", counts.reported),
                     Triple("approved", "Approved", counts.approved),
-                    Triple("rejected", "Rejected", counts.rejected)
+                    Triple("rejected", "Rejected", counts.rejected),
+                    Triple("banned", "Banned", bans.size)
                 )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = layout.horizontalPadding),
@@ -234,6 +253,95 @@ fun AdminModerationScreen(
                 Spacer(Modifier.height(12.dp))
 
                 when {
+                    statusTab == "banned" && isLoading && bans.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                color = tokens.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    statusTab == "banned" && bans.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = layout.horizontalPadding),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = errorMessage ?: "No banned users",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+                    statusTab == "banned" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = layout.horizontalPadding,
+                                end = layout.horizontalPadding,
+                                bottom = navBottomInset + 96.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(bans, key = { it.userId }) { ban ->
+                                WallHairlineCard(contentPadding = PaddingValues(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = ban.authorName?.takeIf { it.isNotBlank() } ?: "Unknown user",
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                                color = tokens.textPrimary
+                                            )
+                                            val subtitle = buildList {
+                                                ban.authorHandle?.takeIf { it.isNotBlank() }?.let { add("@$it") }
+                                                add(ban.userId.take(16))
+                                            }.joinToString(" · ")
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textSecondary
+                                            )
+                                            if (!ban.reason.isNullOrBlank()) {
+                                                Text(
+                                                    text = ban.reason,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = tokens.textSecondary
+                                                )
+                                            }
+                                        }
+                                        WallSecondaryPillButton(
+                                            text = "Unban",
+                                            enabled = busyId != ban.userId,
+                                            onClick = {
+                                                scope.launch {
+                                                    busyId = ban.userId
+                                                    client.unbanUser(ban.userId)
+                                                        .onSuccess {
+                                                            Toast.makeText(context, "User unbanned", Toast.LENGTH_SHORT).show()
+                                                            loadBans()
+                                                        }
+                                                        .onFailure { err ->
+                                                            Toast.makeText(context, err.message ?: "Failed to unban", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    busyId = null
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     isLoading && items.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
@@ -313,6 +421,10 @@ fun AdminModerationScreen(
                                         viewModel.openCommunityDetail(previewList, item.id)
                                         onOpenDetail()
                                     },
+                                    onBanUser = {
+                                        banReasonDraft = draft.rejectReason.ifBlank { "Repeated policy violations" }
+                                        banTarget = item
+                                    },
                                     onAction = { action ->
                                         scope.launch {
                                             busyId = item.id
@@ -333,6 +445,7 @@ fun AdminModerationScreen(
                                                         context,
                                                         when (action) {
                                                             "approve" -> "Approved"
+                                                            "edit" -> "Saved"
                                                             "reject" -> "Rejected"
                                                             "remove" -> "Removed"
                                                             else -> "Reports dismissed"
@@ -358,6 +471,72 @@ fun AdminModerationScreen(
                 }
             }
         }
+
+        val pendingBan = banTarget
+        if (pendingBan != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { banTarget = null },
+                containerColor = tokens.card,
+                title = {
+                    Text(
+                        text = "Ban ${pendingBan.author.name}?",
+                        color = tokens.textPrimary
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "This user will be blocked from uploading new community wallpapers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                        OutlinedTextField(
+                            value = banReasonDraft,
+                            onValueChange = { banReasonDraft = it.take(180) },
+                            label = { Text("Reason (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    WallPrimaryPillButton(
+                        text = "Ban user",
+                        enabled = busyId != pendingBan.id,
+                        onClick = {
+                            val target = pendingBan
+                            val reason = banReasonDraft.trim().takeIf { it.isNotEmpty() }
+                            banTarget = null
+                            scope.launch {
+                                busyId = target.id
+                                client.banUser(
+                                    CommunityBanRequest(
+                                        userId = target.author.id,
+                                        authorName = target.author.name.takeIf { it.isNotBlank() },
+                                        authorHandle = target.author.handle?.takeIf { it.isNotBlank() },
+                                        reason = reason
+                                    )
+                                )
+                                    .onSuccess {
+                                        Toast.makeText(context, "Banned ${target.author.name}", Toast.LENGTH_SHORT).show()
+                                        loadBans()
+                                    }
+                                    .onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Failed to ban user", Toast.LENGTH_SHORT).show()
+                                    }
+                                busyId = null
+                            }
+                        }
+                    )
+                },
+                dismissButton = {
+                    WallSecondaryPillButton(
+                        text = "Cancel",
+                        onClick = { banTarget = null }
+                    )
+                }
+            )
+        }
     }
 }
 
@@ -371,6 +550,7 @@ private fun AdminModerationCard(
     isBusy: Boolean,
     onDraftChange: (AdminDraft) -> Unit,
     onPreview: () -> Unit,
+    onBanUser: () -> Unit,
     onAction: (String) -> Unit
 ) {
     val tokens = WallTheme.tokens
@@ -505,6 +685,12 @@ private fun AdminModerationCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                WallSecondaryPillButton(
+                    text = "Ban user",
+                    enabled = !isBusy,
+                    onClick = onBanUser,
+                    modifier = Modifier.weight(1f)
+                )
                 if (item.status != "rejected") {
                     WallSecondaryPillButton(
                         text = "Reject",
@@ -514,6 +700,12 @@ private fun AdminModerationCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (item.reportCount > 0) {
                     WallSecondaryPillButton(
                         text = "Dismiss",
@@ -522,10 +714,10 @@ private fun AdminModerationCard(
                     )
                 }
                 WallPrimaryPillButton(
-                    text = if (item.status == "approved") "Save" else "Approve",
+                    text = if (item.status == "approved") "Save changes" else "Approve",
                     icon = WallIcons.Check,
                     enabled = !isBusy,
-                    onClick = { onAction("approve") },
+                    onClick = { onAction(if (item.status == "approved") "edit" else "approve") },
                     modifier = Modifier.weight(1f)
                 )
             }
